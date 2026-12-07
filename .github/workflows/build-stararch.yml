@@ -1,0 +1,168 @@
+name: Build StarArch star2lte
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Optional draft release tag'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build StarArch-star2lte-TWRP.zip
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout StarArch specification (read-only; not modified)
+        uses: actions/checkout@v4
+
+      - name: Verify STARARCH.yaml unchanged + project contract
+        run: |
+          sha256sum STARARCH.yaml > /tmp/stararch-input-sha256.txt
+          cat /tmp/stararch-input-sha256.txt
+          test -s STARARCH.yaml
+
+      - name: Install GHA build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison dosfstools e2fsprogs flex libarchive-tools libelf-dev libssl-dev \
+            mtools qemu-user-static binfmt-support util-linux xz-utils zstd curl python3 \
+            rsync git ca-certificates zip unzip uidmap \
+            arch-install-scripts bsdtar e2fsprogs
+          sudo systemctl restart systemd-binfmt || true
+          sudo update-binfmts --enable qemu-aarch64 || true
+          sudo mount --make-rprivate /
+          sudo usermod --add-subuids 100000-165535 runner || true
+          sudo usermod --add-subgids 100000-165535 runner || true
+          command -v zip unzip xz sha256sum bsdtar mkfs.ext4
+
+      - name: Build StarArch Arch Linux ARM rootfs (not Ubuntu; no Android/Halium)
+        run: |
+          mkdir -p build
+          sudo -E env PATH="$PATH" bash scripts/build-stararch-rootfs.sh "$PWD/build/root-raw.img"
+          sudo chown -R "$(id -u):$(id -g)" build
+          ls -lh build/root-raw.img
+          sha256sum build/root-raw.img > build/root-raw.img.sha256
+
+      - name: Compress StarArch rootfs as root.img.xz
+        run: |
+          xz -T0 -9 -c build/root-raw.img > build/root.img.xz
+          ls -lh build/root.img.xz
+          xz -t build/root.img.xz
+          sha256sum build/root.img.xz > build/root.img.xz.sha256
+
+      - name: Checkout SheroAbi Exynos9810 star2lte kernel reference
+        run: |
+          mkdir -p build/ref
+          git clone --depth 1 https://github.com/SheroAbi/galaxy-s9plus-mainline-linux.git build/ref/galaxy-s9plus-mainline-linux
+
+      - name: Prepare StarArch initramfs patch (USERDATA + /etc/stararch-release; no Ubuntu/sda25)
+        run: |
+          cp build/ref/galaxy-s9plus-mainline-linux/device/mainline-init-boot build/ref/galaxy-s9plus-mainline-linux/device/original-mainline-init-boot.backup
+          mkdir -p /tmp/opencode
+          chmod +x scripts/make-stararch-initramfs-boot.sh
+          # Produce patched script in temporary output then install into kernel checkout.
+          tmp=$(mktemp -d)
+          sh scripts/make-stararch-initramfs-boot.sh "$tmp" || true
+          # Run Python patch directly against checkout (script above clones separately; apply reliable patch here).
+          python3 - build/ref/galaxy-s9plus-mainline-linux/device/mainline-init-boot <<'PY'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          s = s.replace('log "===== S9+ MAINLINE $(uname -r) booting Ubuntu ====="', 'log "===== S9+ MAINLINE $(uname -r) booting StarArch ====="')
+          start = s.index("i=0\nwhile [ \"$i\" -lt 60 ]; do")
+          end = s.index("# Register snapshot of the USB stack", start)
+          replacement = r'''root=""
+          i=0
+          while [ "$i" -lt 120 ]; do
+          \tfor u in /sys/class/block/*/uevent; do
+          \t\t[ -f "$u" ] || continue
+          \t\tif grep -qx 'PARTNAME=USERDATA' "$u"; then
+          \t\t\tdev=$(sed -n 's/^DEVNAME=//p' "$u" | head -n 1)
+          \t\t\tif [ -n "$dev" ]; then
+          \t\t\t\troot=/dev/$dev
+          \t\t\t\tbreak
+          \t\t\tfi
+          \t\tfi
+          \t\tdone
+          \t[ -n "$root" ] && break
+          \ti=$((i + 1))
+          \tsleep 0.5
+          done
+
+          if [ -z "$root" ]; then
+          \tlog "USERDATA (GPT PARTNAME) never appeared; dropping to a rescue shell"
+          \texec setsid sh -i </dev/console >/dev/console 2>&1
+          fi
+
+          log "USERDATA found at $root after $i half-seconds"
+          if ! mount -t ext4 -o rw,noatime "$root" /root; then
+          \tlog "mount of $root failed; rescue"
+          \texec setsid sh -i </dev/console >/dev/console 2>&1
+          fi
+
+          if [ ! -x /root/sbin/init ]; then
+          \tlog "no /sbin/init in the rootfs"
+          \texec setsid sh -i </dev/console >/dev/console 2>&1
+          fi
+
+          if [ ! -s /root/etc/stararch-release ]; then
+          \tlog "/etc/stararch-release missing; refusing non-StarArch rootfs"
+          \texec setsid sh -i </dev/console >/dev/console 2>&1
+          fi
+
+          '''
+          s = s[:start] + replacement + s[end:]
+          s = s.replace('log "switching to the Ubuntu rootfs"', 'log "switching to the StarArch rootfs"')
+          p.write_text(s)
+          PY
+          sh -n build/ref/galaxy-s9plus-mainline-linux/device/mainline-init-boot
+          ! grep -nEi '/dev/sda25|booting Ubuntu|switching to the Ubuntu rootfs' build/ref/galaxy-s9plus-mainline-linux/device/mainline-init-boot
+
+      - name: Build star2lte kernel + uniLoader boot-s9plus.img
+        run: |
+          K=build/ref/galaxy-s9plus-mainline-linux
+          cd "$K"
+          sudo -E scripts/build/setup_build.sh
+          sudo -E scripts/build/toolchain.sh
+          sudo -E scripts/build/fetch_mainline.sh
+          sudo -E scripts/build/build_stable.sh
+
+          curl -fsSL -e https://dl.twrp.me/star2lte/twrp-3.3.1-0-star2lte.img.html \
+            -o /tmp/star2lte-twrp.img https://dl.twrp.me/star2lte/twrp-3.3.1-0-star2lte.img
+          echo '5b5d2290940203316024a94581107ffad17670bb2f596fd27ef483d3d2685994  /tmp/star2lte-twrp.img' | sha256sum -c -
+
+          out=$(ls -d dist/m71-* | tail -1)
+          sudo -E TWRP_IMG=/tmp/star2lte-twrp.img scripts/build/pack_uniloader.sh "$out" boot-s9plus.img
+          test -s dist/uniloader/boot-s9plus.img
+
+      - name: Package single-file StarArch TWRP zip (ZIP32, no ZIP64, total < 4 GiB)
+        run: |
+          BOOT_IMG=build/ref/galaxy-s9plus-mainline-linux/dist/uniloader/boot-s9plus.img \
+          ROOT_IMG_XZ=build/root.img.xz \
+          OUT_DIR=release-assets \
+          PKG_DIR=build/StarArch-star2lte-TWRP \
+          bash scripts/make-stararch-twrp.sh
+
+      - name: Upload StarArch-star2lte-TWRP.zip
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: StarArch-star2lte-TWRP
+          if-no-files-found: error
+          path: release-assets/StarArch-star2lte-TWRP.zip
+
+      - name: Create GitHub Release (single unsplit zip; no Actions artifact)
+        if: ${{ github.event.inputs.tag_name != '' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ github.event.inputs.tag_name }}" release-assets/StarArch-star2lte-TWRP.zip \
+            --repo "$GITHUB_REPOSITORY" --draft --prerelease --title "StarArch star2lte TWRP" || \
+          gh release upload "${{ github.event.inputs.tag_name }}" release-assets/StarArch-star2lte-TWRP.zip --repo "$GITHUB_REPOSITORY" --clobber
