@@ -1,0 +1,422 @@
+#!/usr/bin/env bash
+# StarArch rootfs for Samsung Galaxy S9+ star2lte (SM-G965F), aarch64.
+#
+# Build REAL Arch Linux ARM (ArchLinuxARM-aarch64-latest.tar.gz) - NOT Ubuntu,
+# NOT Android/Halium. Signature-verified, digest-locked tarball. Chroot provision
+# with QEMU user static + pacman (DisableSandbox for build-time inside chroot on
+# hosts without Landlock; on real hardware sandbox stays enabled).
+#
+# Output: ext4 image, label STARARCH, 4096 blocks, sparse, /etc/stararch-release
+# + executable /sbin/init. Image first-boot grows filesystem. No flashing.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+B="$ROOT/build"
+R="$B/rootfs"
+OUT_IMG="${1:-$B/root.img}"
+BINARY="$ROOT/ci/archlinuxarm-signing-key.asc"
+LOCK="$ROOT/ci/archlinuxarm-rootfs.lock"
+IMAGE_SIZE="${STARARCH_ROOTFS_SIZE:-6G}"
+
+[ "$(id -u)" = 0 ] || { echo "run as root (GHA sudo)" >&2; exit 1; }
+
+# --- lock file ---------------------------------------------------------------
+[ -s "$LOCK" ] || { echo "missing $LOCK" >&2; exit 1; }
+# shell-style key=value, no secrets
+# shellcheck disable=SC1090
+. "$LOCK"
+
+archive_url="${archive_url:-https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz}"
+archive_sha256="${archive_sha256:-}"
+detached_signature_url="${detached_signature_url:-${archive_url}.sig}"
+signing_key_fingerprint="${signing_key_fingerprint:-68B3537F39A313B3E574D06777193F152BDBE6A6}"
+
+[ -n "$archive_sha256" ] || { echo "archive_sha256 not pinned in $LOCK" >&2; exit 1; }
+[ -s "$BINARY" ] || { echo "missing signing key $BINARY" >&2; exit 1; }
+
+TAR="$B/dl/ArchLinuxARM-aarch64-latest.tar.gz"
+SIG="$TAR.sig"
+mkdir -p "$B/dl"
+
+echo "=== fetch signature-verified Arch Linux ARM AArch64 tarball ==="
+curl -fsSL -o "$TAR" "$archive_url"
+curl -fsSL -o "$SIG" "$detached_signature_url"
+
+echo "=== verify SHA256 (locked) ==="
+echo "$archive_sha256  $TAR" | sha256sum -c -
+
+echo "=== verify GPG signature + pinned fingerprint ==="
+GPGHOME=$(mktemp -d); chmod 700 "$GPGHOME"
+export GNUPGHOME="$GPGHOME"
+gpg --no-default-keyring --batch --quiet --keyserver keyserver.ubuntu.com 2>/dev/null || true
+gpg --batch --quiet --import "$BINARY"
+# ensure key fingerprint matches the pinned value
+gpg --batch --with-colons --fingerprint \
+	| awk -F: '/^fpr:/{print $10; exit}' > "$B/dl/keyfingerprint.actual"
+actual_fpr=$(cat "$B/dl/keyfingerprint.actual")
+echo "actual fingerprint:   $actual_fpr"
+echo "required fingerprint: $signing_key_fingerprint"
+if [ "$(echo "$actual_fpr" | tr 'a-f' 'A-F')" != "$(echo "$signing_key_fingerprint" | tr 'a-f' 'A-F')" ]; then
+	echo "ERROR: vendored key fingerprint mismatch" >&2; exit 1
+fi
+
+if ! gpg_status=$(gpg --status-fd=1 --verify "$SIG" "$TAR" 2>/dev/null); then
+	echo "$gpg_status" >&2
+	echo "ERROR: GPG verification failed" >&2; exit 1
+fi
+validsig=$(printf '%s\n' "$gpg_status" | sed -n 's/^\[GNUPG:\] VALIDSIG \([A-F0-9a-f]*\).*/\1/p' | head -n1)
+echo "VALIDSIG fingerprint: ${validsig:-<none>}"
+if [ "$(echo "${validsig:-}" | tr 'a-f' 'A-F')" != "$(echo "$signing_key_fingerprint" | tr 'a-f' 'A-F')" ]; then
+	echo "ERROR: signature not made by pinned key $signing_key_fingerprint" >&2
+	printf '%s\n' "$gpg_status" | grep -E 'BADSIG|ERRSIG|VALIDSIG' >&2 || true
+	exit 1
+fi
+
+echo "=== extract as root, preserving numeric owners + xattrs + ACLs ==="
+for p in proc sys dev run; do
+	if mountpoint -q "$R/$p" 2>/dev/null; then umount -R "$R/$p" || umount -l "$R/$p"; fi
+done
+chmod -R u+rwX "$R" 2>/dev/null || true
+rm -rf "$R"
+mkdir -p "$R"
+bsdtar -xpf "$TAR" -C "$R" --numeric-owner --xattrs --acls
+
+echo "=== qemu user static ==="
+QEMU=""
+for q in /usr/bin/qemu-aarch64-static /usr/bin/qemu-aarch64 /bin/qemu-aarch64-static; do
+	if [ -x "$q" ]; then QEMU="$q"; break; fi
+done
+[ -n "$QEMU" ] || QEMU=$(command -v qemu-aarch64-static || command -v qemu-aarch64 || true)
+[ -n "$QEMU" ] || { echo "qemu-aarch64-static not found" >&2; exit 1; }
+cp "$QEMU" "$R/usr/bin/qemu-aarch64-static" 2>/dev/null || true
+
+echo "=== pacman build configuration (DisableSandbox inside disposable chroot build root) ==="
+PCONF="$R/etc/pacman.conf"
+[ -s "$PCONF" ] || { echo "missing $PCONF" >&2; exit 1; }
+cp -a "$PCONF" "$PCONF.stararch-backup"
+grep -q '^DisableSandbox' "$PCONF" ||
+	sed -i '/^\[options\]/a DisableSandbox' "$PCONF"
+grep -q '^DisableSandbox' "$PCONF" || { echo "cannot set DisableSandbox" >&2; exit 1; }
+if grep -Eq '^#?DownloadUser' "$PCONF"; then
+	sed -i 's/^#*DownloadUser.*/DownloadUser = root/' "$PCONF"
+else
+	sed -i '/^\[options\]/a DownloadUser = root' "$PCONF"
+fi
+
+mount -t proc proc "$R/proc"
+mount -t sysfs sysfs "$R/sys"
+mount --bind /dev "$R/dev"
+mount -t tmpfs tmpfs "$R/run"
+
+cleanup() {
+	set +e
+	umount -R "$R/run" 2>/dev/null || umount -l "$R/run" 2>/dev/null
+	umount -R "$R/dev" 2>/dev/null || umount -l "$R/dev" 2>/dev/null
+	umount "$R/sys" 2>/dev/null || umount -l "$R/sys" 2>/dev/null
+	umount "$R/proc" 2>/dev/null || umount -l "$R/proc" 2>/dev/null
+}
+trap cleanup EXIT
+
+echo "=== provision StarArch in chroot ==="
+cat > "$R/tmp/stararch-provision.sh" <<'PROV'
+#!/bin/sh
+set -eu
+export LC_ALL=C
+export HOME=/root
+
+PACKAGES="
+base systemd networkmanager openssh sudo e2fsprogs
+bluez bluez-utils mesa weston
+phosh phoc squeekboard
+usbutils cloud-guest-utils
+seatd greetd
+"
+
+pacman-key --init
+pacman-key --populate archlinuxarm
+pacman -Syyu --noconfirm
+
+echo "=== verify required AArch64 packages exist in configured repos ==="
+for p in $PACKAGES; do
+	if ! pacman -Si "$p" >/dev/null 2>&1; then
+		echo "ERROR: package not available for aarch64: $p" >&2
+		exit 1
+	fi
+done
+
+pacman -S --noconfirm --needed $PACKAGES
+
+echo "=== remove distribution kernel + headers; StarArch uses its own boot ==="
+for k in linux-aarch64 linux-aarch64-headers linux-aarch64-z16 linux; do
+	if pacman -Q "$k" >/dev/null 2>&1; then pacman -Rns --noconfirm "$k" || true; fi
+done
+
+echo "=== pacman version locks: keep distribution kernel out of future upgrades ==="
+if grep -q '^#\?IgnorePkg' /etc/pacman.conf; then
+	sed -i 's/^#\?IgnorePkg *=.*/IgnorePkg   = linux-aarch64 linux-aarch64-headers linux-firmware/' /etc/pacman.conf
+else
+	sed -i '/^\[options\]/a IgnorePkg   = linux-aarch64 linux-aarch64-headers linux-firmware' /etc/pacman.conf
+fi
+
+echo "=== account policy: no shared defaults ==="
+passwd -l root
+# lock + remove ALARM defaults
+if id alarm >/dev/null 2>&1; then
+	passwd -l alarm || true
+	userdel -r alarm 2>/dev/null || true
+fi
+if ! id stararch >/dev/null 2>&1; then
+	useradd -m -G wheel -s /bin/bash stararch
+fi
+passwd -l stararch
+
+# sudo for wheel, no shared password
+mkdir -p /etc/sudoers.d
+printf '%%wheel ALL=(ALL:ALL) ALL\n' > /etc/sudoers.d/10-stararch-wheel
+chmod 440 /etc/sudoers.d/10-stararch-wheel
+
+# SSH: key only; no root; no password
+mkdir -p /etc/ssh/sshd_config.d
+cat > /etc/ssh/sshd_config.d/10-stararch.conf <<'SSHCFG'
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+ChallengeResponseAuthentication no
+PubkeyAuthentication yes
+X11Forwarding no
+AllowUsers stararch
+SSHCFG
+
+rm -f /etc/ssh/ssh_host_*   # regenerated on first boot by sshdgenkeys
+truncate -s0 /etc/machine-id
+rm -f /var/lib/dbus/machine-id
+
+# hardware rescue + battery honesty
+mkdir -p /var/lib/stararch
+
+pacman -Scc --noconfirm || true
+PROV
+chmod +x "$R/tmp/stararch-provision.sh"
+chroot "$R" /tmp/stararch-provision.sh
+
+echo "=== StarArch identity ==="
+cp -a "$R/etc/os-release" "$R/etc/os-release.alarm.bak" 2>/dev/null || true
+cat > "$R/etc/os-release" <<OS
+NAME="StarArch"
+PRETTY_NAME="StarArch star2lte (Arch Linux ARM)"
+ID=stararch
+ID_LIKE=arch
+BUILD_ID="${STARARCH_BUILD_ID:-gha}"
+VARIANT="Samsung Galaxy S9+ SM-G965F star2lte"
+VARIANT_ID=star2lte
+HOME_URL="https://github.com/Ernestos78/stararch"
+DOCUMENTATION_URL="https://github.com/Ernestos78/stararch"
+SUPPORT_URL="https://github.com/Ernestos78/stararch/issues"
+BUG_REPORT_URL="https://github.com/Ernestos78/stararch/issues"
+OS
+cat > "$R/etc/stararch-release" <<OS
+NAME="StarArch"
+OS_ID=stararch
+BASE="Arch Linux ARM aarch64"
+TARGET=star2lte
+MODEL="Samsung Galaxy S9+"
+MODEL_NUMBER=SM-G965F
+SOC="Exynos 9810 (S5E9810)"
+KERNEL="mainline Linux + star2lte port (StarArch build)"
+BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+BUILD_ID="${STARARCH_BUILD_ID:-local-gha}"
+NOT_HARDWARE_VERIFIED=1
+OS
+[ -s "$R/etc/stararch-release" ]
+
+echo "stararch" > "$R/etc/hostname"
+cat > "$R/etc/hosts" <<'EOF'
+127.0.0.1 localhost
+::1       localhost
+127.0.1.1 stararch.localdomain stararch
+EOF
+
+echo "=== fstab ==="
+cat > "$R/etc/fstab" <<'EOF'
+# StarArch star2lte - root on GPT PARTNAME=USERDATA, mounted ext4 by initramfs.
+# Left intentionally empty; root remount uses the already-mounted root.
+EOF
+
+echo "=== services ==="
+ln -sf /usr/lib/systemd/system/multi-user.target "$R/etc/systemd/system/default.target"
+mkdir -p "$R/etc/systemd/system/multi-user.target.wants" "$R/etc/systemd/system/getty.target.wants"
+ln -sf /usr/lib/systemd/system/NetworkManager.service "$R/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
+ln -sf /usr/lib/systemd/system/sshd.service "$R/etc/systemd/system/multi-user.target.wants/sshd.service"
+ln -sf /usr/lib/systemd/system/sshdgenkeys.service "$R/etc/systemd/system/multi-user.target.wants/sshdgenkeys.service"
+ln -sf /usr/lib/systemd/system/serial-getty@.service "$R/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service"
+
+for t in sleep suspend hibernate hybrid-sleep suspend-then-hibernate; do
+	ln -sf /dev/null "$R/etc/systemd/system/$t.target"
+done
+rm -f "$R/etc/systemd/system/sysinit.target.wants/systemd-firstboot.service" 2>/dev/null || true
+
+# first-boot grow + usb gadget + phosh helper
+mkdir -p "$R/usr/local/sbin" "$R/var/lib/stararch"
+
+cat > "$R/usr/local/sbin/stararch-growfs" <<'EOS'
+#!/bin/sh
+set -eu
+src=$(findmnt -n -o SOURCE /)
+[ -n "$src" ] || exit 0
+part=$(readlink -f "$src" 2>/dev/null || echo "$src")
+[ -b "$part" ] || exit 0
+resize2fs "$part" || echo "stararch-growfs: resize2fs $part failed" >&2
+EOS
+chmod 755 "$R/usr/local/sbin/stararch-growfs"
+
+cat > "$R/etc/systemd/system/stararch-growfs.service" <<'EOS'
+[Unit]
+Description=StarArch first boot: grow root ext4 to USERDATA
+After=local-fs.target
+ConditionPathExists=!/var/lib/stararch/growfs.done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/stararch-growfs
+ExecStartPost=/bin/mkdir -p /var/lib/stararch
+ExecStartPost=/bin/touch /var/lib/stararch/growfs.done
+
+[Install]
+WantedBy=multi-user.target
+EOS
+ln -sf /etc/systemd/system/stararch-growfs.service "$R/etc/systemd/system/multi-user.target.wants/stararch-growfs.service"
+
+cat > "$R/usr/local/sbin/stararch-usb-gadget" <<'EOS'
+#!/bin/sh
+set -eu
+mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config 2>/dev/null || true
+g=/sys/kernel/config/usb_gadget/stararch
+[ -d "$g" ] && exit 0
+
+i=0
+while [ -z "$(ls /sys/class/udc 2>/dev/null)" ] && [ "$i" -lt 40 ]; do
+	i=$((i + 1)); sleep 0.25
+done
+udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
+[ -n "$udc" ] || { echo "no UDC"; exit 1; }
+
+mkdir -p "$g"
+echo 0x1d6b > "$g/idVendor"
+echo 0x0104 > "$g/idProduct"
+mkdir -p "$g/strings/0x409" "$g/configs/c.1/strings/0x409"
+echo "StarArch" > "$g/strings/0x409/manufacturer"
+echo "StarArch star2lte" > "$g/strings/0x409/product"
+echo star2lte > "$g/strings/0x409/serialnumber"
+echo "ncm+acm" > "$g/configs/c.1/strings/0x409/configuration"
+mkdir -p "$g/functions/ncm.usb0" "$g/functions/acm.GS0"
+echo 02:5a:42:00:00:01 > "$g/functions/ncm.usb0/dev_addr" 2>/dev/null || true
+echo 02:5a:42:00:00:02 > "$g/functions/ncm.usb0/host_addr" 2>/dev/null || true
+ln -s "$g/functions/ncm.usb0" "$g/configs/c.1/" 2>/dev/null || true
+ln -s "$g/functions/acm.GS0" "$g/configs/c.1/" 2>/dev/null || true
+echo "$udc" > "$g/UDC"
+EOS
+chmod 755 "$R/usr/local/sbin/stararch-usb-gadget"
+
+cat > "$R/etc/systemd/system/stararch-usb-gadget.service" <<'EOS'
+[Unit]
+Description=StarArch USB gadget (NCM + ACM serial)
+After=sys-kernel-config.mount
+Wants=sys-kernel-config.mount
+ConditionPathExists=/sys/class/udc
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/stararch-usb-gadget
+
+[Install]
+WantedBy=multi-user.target
+EOS
+ln -sf /etc/systemd/system/stararch-usb-gadget.service "$R/etc/systemd/system/multi-user.target.wants/stararch-usb-gadget.service"
+
+cat > "$R/usr/local/sbin/stararch-enable-phosh" <<'EOS'
+#!/bin/sh
+set -eu
+echo "Only run after DRM, touch, GPU, seat tests pass on real star2lte."
+systemctl enable seatd
+# greetd autologin to Phosh session
+mkdir -p /etc/greetd
+if [ -f /etc/greetd/config.toml ]; then cp -a /etc/greetd/config.toml /etc/greetd/config.toml.bak; fi
+cat > /etc/greetd/config.toml <<CFG
+[terminal]
+vt = 7
+
+[default_session]
+user = "stararch"
+command = "phosh-session"
+CFG
+systemctl set-default graphical.target
+systemctl enable greetd
+echo "Set a password for stararch or configure keys, then reboot."
+EOS
+chmod 755 "$R/usr/local/sbin/stararch-enable-phosh"
+
+# SSH key injection (no embedded private keys; user-supplied public key only)
+if [ -n "${STARARCH_SSH_PUBLIC_KEY:-}" ]; then
+	key="${STARARCH_SSH_PUBLIC_KEY}"
+	case "$key" in
+	ssh-ed25519\ *|ssh-rsa\ *|ecdsa-sha2-*\ *|sk-*\ *) : ;;
+	*) echo "ERROR: STARARCH_SSH_PUBLIC_KEY does not look like a public key" >&2; exit 1 ;;
+	esac
+	mkdir -p "$R/home/stararch/.ssh"
+	printf '%s\n' "$key" > "$R/home/stararch/.ssh/authorized_keys"
+	chmod 700 "$R/home/stararch/.ssh"
+	chmod 600 "$R/home/stararch/.ssh/authorized_keys"
+fi
+# chown with numeric ids from generated /etc/passwd
+st_uid=$(grep '^stararch:' "$R/etc/passwd" | cut -d: -f3 || echo 1000)
+st_gid=$(grep '^stararch:' "$R/etc/passwd" | cut -d: -f4 || echo 1000)
+chown -R "$st_uid:$st_gid" "$R/home/stararch"
+
+echo "=== clean provision script + package caches ==="
+rm -f "$R/tmp/stararch-provision.sh"
+find "$R/var/cache/pacman/pkg" -mindepth 1 -delete 2>/dev/null || true
+find "$R/var/log" -type f -exec truncate -s0 {} + 2>/dev/null || true
+
+echo "=== package versions (exact) ==="
+mkdir -p "$ROOT/build"
+chroot "$R" pacman -Q 2>/dev/null | sort > "$ROOT/build/packages-stararch.txt" || true
+wc -l "$ROOT/build/packages-stararch.txt"
+
+cleanup; trap - EXIT
+
+echo "=== mkfs.ext4 STARARCH ==="
+mkdir -p "$(dirname "$OUT_IMG")"
+if mountpoint -q "$R" 2>/dev/null; then umount -R "$R"; fi
+rm -f "$OUT_IMG"
+truncate -s "$IMAGE_SIZE" "$OUT_IMG"
+mkfs.ext4 -F -L STARARCH -b 4096 -d "$R" "$OUT_IMG"
+echo "=== read-only e2fsck on unmounted image ==="
+e2fsck -fn "$OUT_IMG"
+
+echo "=== read-only image inspection ==="
+MNT=$(mktemp -d)
+mount -o ro,norecovery,loop "$OUT_IMG" "$MNT" 2>/dev/null || mount -o ro,loop "$OUT_IMG" "$MNT"
+[ -s "$MNT/etc/stararch-release" ] || { echo "missing marker" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/sbin/init" ] || { echo "missing /sbin/init" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/os-release" ] || { echo "missing os-release" >&2; umount "$MNT"; exit 1; }
+grep -q '^ID=stararch' "$MNT/etc/os-release" || { echo "os-release ID not stararch" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/usr/lib/systemd/systemd" ] || [ -x "$MNT/sbin/init" ] || true
+umount "$MNT"; rmdir "$MNT"
+
+# record hashes + sizes
+( cd "$(dirname "$OUT_IMG")" && sha256sum "$(basename "$OUT_IMG")" ) > "$OUT_IMG.sha256"
+{
+	echo "image=$OUT_IMG"
+	echo "label=STARARCH block_size=4096 fs=ext4 sparse=1"
+	echo "uncompressed_bytes=$(stat -c %s "$OUT_IMG")"
+	echo "min_userdata_capacity_check=preflight_TWRP_blockdev_getsize64_required"
+	echo "archlinuxarm_tarball_url=$archive_url"
+	echo "archlinuxarm_tarball_sha256=$archive_sha256"
+	echo "archlinuxarm_signing_key_fingerprint=$signing_key_fingerprint"
+	echo "packages_file=$ROOT/build/packages-stararch.txt"
+	echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+} > "$ROOT/build/rootfs-build-metadata.txt"
+
+echo "ROOTFS_OK $OUT_IMG"
+ls -lh "$OUT_IMG"

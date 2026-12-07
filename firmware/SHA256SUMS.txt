@@ -1,0 +1,3 @@
+2f00da2fdc2eea841c3a1592b341d426f3cc599ad005b6d8c86fe68ac074f51e  firmware/bcmdhd_sta.bin_b2
+4d5ca8658f9fc5ce204bb481e14165f89fdf17457dac23b7afefa6e6622440aa  firmware/nvram.txt_r02a_b2
+2d9dc4980c6544a2d4eb1a111f55d02baa26eccee5798a66a77b8fc105cac24b  firmware/bcmdhd_clm.blob
