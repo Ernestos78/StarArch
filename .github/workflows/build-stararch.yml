@@ -33,7 +33,7 @@ jobs:
             bc bison dosfstools e2fsprogs flex libarchive-tools libelf-dev libssl-dev \
             mtools qemu-user-static binfmt-support util-linux xz-utils zstd curl python3 \
             rsync git ca-certificates zip unzip uidmap \
-            arch-install-scripts bsdtar e2fsprogs
+            arch-install-scripts e2fsprogs
           sudo systemctl restart systemd-binfmt || true
           sudo update-binfmts --enable qemu-aarch64 || true
           sudo mount --make-rprivate /
