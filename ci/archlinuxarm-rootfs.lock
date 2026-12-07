@@ -1,0 +1,15 @@
+# StarArch locked Arch Linux ARM AArch64 bootstrap rootfs.
+# Signature + digest verified before extraction. `archive_url` points at the
+# project's published `latest` tarball; `archive_sha256` pins what this build
+# consumes. If upstream re-publishes `latest`, update sha256 only after
+# re-verifying the GPG signature against the pinned fingerprint.
+#
+# lock fields (per STARARCH.yaml rootfs.source_lock_file):
+#   archive_url archive_sha256 detached_signature_url signing_key_fingerprint
+archive_url=https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
+archive_sha256=42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319
+detached_signature_url=https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz.sig
+signing_key_fingerprint=68B3537F39A313B3E574D06777193F152BDBE6A6
+# vendored_public_key=ci/archlinuxarm-signing-key.asc
+# key_owner=Arch Linux ARM Build System <builder@archlinuxarm.org>
+# verified_date=2026-12-08

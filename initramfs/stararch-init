@@ -1,0 +1,118 @@
+#!/bin/sh
+# StarArch initramfs for Samsung Galaxy S9+ star2lte (SM-G965F), aarch64.
+# No Ubuntu, Android/Halium, proot, chroot. Hands off to Arch systemd.
+#
+# Root discovery (REQUIRED, per StarArch spec):
+#   - bounded wait for the block device whose GPT PARTNAME=USERDATA
+#   - NOT a hardcoded /dev/sdaNN, NOT a filesystem LABEL substitute
+#   - mount ext4 read-write
+#   - require non-empty /etc/stararch-release
+#   - require executable /sbin/init
+#   - on timeout / identity / mount failure: rescue console (TWRP recovery magic
+#     is preserved in the boot image header; nothing here touches it)
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+mkdir -p /proc /sys /dev /run /tmp /newroot
+
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mkdir -p /dev/pts /dev/shm
+mount -t tmpfs -o mode=1777 tmpfs /tmp 2>/dev/null || true
+mount -t tmpfs -o mode=755 tmpfs /run 2>/dev/null || true
+mount -t devpts devpts /dev/pts 2>/dev/null || true
+
+LOG_TAG='stararch-init'
+log() {
+	echo "$LOG_TAG: $*" > /dev/kmsg 2>/dev/null || true
+	echo "$LOG_TAG: $*"
+}
+
+arg() {
+	# read one word from /proc/cmdline
+	sed -n "s/.*[ ]*$1=\([^ ]*\).*/\1/p" /proc/cmdline 2>/dev/null | head -n 1
+}
+
+rescue() {
+	reason="$1"
+	log "RESCUE: $reason"
+	echo "=================================================="
+	echo "StarArch rescue console (star2lte / SM-G965F)"
+	echo "reason: $reason"
+	echo "--------------------------------------------------"
+	echo "Root discovery wants GPT PARTNAME=USERDATA, ext4,"
+	echo "/etc/stararch-release + executable /sbin/init."
+	echo "Available block devices:"
+	for u in /sys/class/block/*/uevent; do
+		[ -f "$u" ] || continue
+		n=$(sed -n 's/^DEVNAME=//p' "$u" | head -n 1)
+		p=$(sed -n 's/^PARTNAME=//p' "$u" | head -n 1)
+		[ -n "$n" ] && echo "  /dev/$n PARTNAME=${p:-?}"
+	done
+	echo "Kernel log: cat /dev/kmsg | head -n 200  (if readable)"
+	echo "TWRP recovery: stay powered off; Vol-up + Bixby + Power"
+	echo "=================================================="
+	# interactive shell on the console; PID 1 exits on EOF -> panic, that's fine
+	exec setsid sh -i </dev/console >/dev/console 2>&1
+}
+
+# `stararch.rescue=1` on kernel cmdline forces rescue
+case " $(cat /proc/cmdline 2>/dev/null) " in
+*stararch.rescue=1*) rescue "forced by kernel cmdline stararch.rescue=1" ;;
+esac
+
+log "===== StarArch $(uname -r) on $(cat /proc/device-tree/model 2>/dev/null) ====="
+log "cmdline: $(cat /proc/cmdline 2>/dev/null)"
+
+# --- find USERDATA by GPT PARTNAME, bounded wait ----------------------------
+root=""
+i=0
+# 120 * 0.5 s = 60 s; UFS + GPT scan can be slow on first power
+while [ "$i" -lt 120 ]; do
+	for u in /sys/class/block/*/uevent; do
+		[ -f "$u" ] || continue
+		if grep -qx 'PARTNAME=USERDATA' "$u"; then
+			dev=$(sed -n 's/^DEVNAME=//p' "$u" | head -n 1)
+			if [ -n "$dev" ]; then
+				root=/dev/$dev
+				break
+			fi
+		fi
+	done
+	[ -n "$root" ] && break
+	i=$((i + 1))
+	sleep 0.5
+done
+
+[ -n "$root" ] || rescue "no block device with GPT PARTNAME=USERDATA after 60s"
+log "USERDATA found: $root (after $i half-seconds)"
+
+# --- identity + mount ---------------------------------------------------------
+# ext4 root with read-write. Never substitute FS label for GPT partition name.
+if ! mount -t ext4 -o rw,noatime "$root" /newroot; then
+	rescue "mount -t ext4 -o rw,noatime $root /newroot failed"
+fi
+
+if [ ! -s /newroot/etc/stararch-release ]; then
+	rescue "/etc/stararch-release missing or empty on $root"
+fi
+
+if [ ! -x /newroot/sbin/init ]; then
+	rescue "/sbin/init on $root is not executable"
+fi
+
+# print marker for logs
+log "/etc/stararch-release: $(head -n 3 /newroot/etc/stararch-release 2>/dev/null | tr '\n' ';')"
+
+# --- hand off -----------------------------------------------------------------
+mkdir -p /newroot/proc /newroot/sys /newroot/dev /newroot/run /newroot/tmp
+mount -o move /proc /newroot/proc 2>/dev/null || mount -t proc proc /newroot/proc 2>/dev/null || true
+mount -o move /sys /newroot/sys 2>/dev/null || mount -t sysfs sysfs /newroot/sys 2>/dev/null || true
+mount -o move /dev /newroot/dev 2>/dev/null || true
+mount -o move /run /newroot/run 2>/dev/null || true
+mount -o move /tmp /newroot/tmp 2>/dev/null || true
+
+log "switch_root /newroot /sbin/init"
+exec switch_root /newroot /sbin/init
+log "switch_root failed"
+rescue "switch_root to /sbin/init failed"

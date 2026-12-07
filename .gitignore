@@ -1,0 +1,18 @@
+# build outputs
+build/
+out/
+release-assets/
+stock/
+dist/
+*.img
+*.img.xz
+*.img.gz
+*.zip
+*.sha256
+*.log
+__pycache__/
+*.pyc
+
+# local only
+notes/
+local/
