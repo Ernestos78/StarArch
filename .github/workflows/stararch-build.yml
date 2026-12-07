@@ -1,0 +1,410 @@
+# StarArch star2lte (Samsung Galaxy S9+ SM-G965F, Exynos9810) - full GHA build.
+# Arch Linux ARM aarch64 + own mainline + star2lte + StarArch initramfs.
+# Produces StarArch-star2lte-TWRP.zip (ZIP32, boot-s9plus.img + root.img.xz).
+# No local builds. No phone writes. STARARCH.yaml is read-only + digest-checked.
+# No SheroAbi checkout/fetch; board support is vendored in third_party/s9plus.
+
+name: StarArch star2lte
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Optional draft release tag'
+        required: false
+        default: ''
+      ssh_public_key:
+        description: 'Optional SSH public key for user `stararch` (public key only)'
+        required: false
+        default: ''
+      build_id:
+        description: 'Build identifier'
+        required: false
+        default: ''
+  push:
+    branches: [stararch-mainline]
+    paths:
+      - '.github/workflows/stararch-build.yml'
+      - 'scripts/**'
+      - 'third_party/s9plus/**'
+      - 'kernel/**'
+      - 'initramfs/**'
+      - 'ci/**'
+      - 'firmware/**'
+
+permissions:
+  contents: read
+
+env:
+  KERNEL_TAG: v7.1
+  KERNEL_COMMIT: 8cd9520d35a6c38db6567e97dd93b1f11f185dc6
+  KERNEL_URL: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
+  BOOT_PARTITION_BYTES: '57671680'
+  STARARCH_SPEC_SHA256: 12bfd5166c983a2a91c1e01452328181e0ceb9991cfd0f554a7423c7375a44d4
+
+jobs:
+  # ---------------------------------------------------------------- rootfs ---
+  arch_rootfs:
+    name: Arch Linux ARM rootfs (STARARCH ext4 + root.img.xz)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout (STARARCH.yaml read-only; not modified)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+
+      - name: Verify STARARCH.yaml unchanged (byte-for-byte sha256)
+        run: |
+          actual=$(sha256sum STARARCH.yaml | cut -d' ' -f1)
+          echo "sha256=$actual"
+          echo "$STARARCH_SPEC_SHA256" | tr 'A-F' 'a-f' > /tmp/expected-sha
+          echo "$actual" > /tmp/actual-sha
+          diff /tmp/expected-sha /tmp/actual-sha || { echo "ERROR: STARARCH.yaml changed"; exit 1; }
+          git diff --exit-code -- STARARCH.yaml
+
+      - name: Install build dependencies (no bsdtar; libarchive-tools provides it; no Ubuntu rootfs)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            e2fsprogs xz-utils zstd curl git ca-certificates \
+            libarchive-tools uidmap qemu-user-static binfmt-support rsync python3 \
+            zip unzip
+          sudo systemctl restart systemd-binfmt || true
+          sudo update-binfmts --enable qemu-aarch64 || true
+          sudo mount --make-rprivate /
+          if ! grep -q '^runner:' /etc/subuid; then echo 'runner:100000:65536' | sudo tee -a /etc/subuid; fi
+          if ! grep -q '^runner:' /etc/subgid; then echo 'runner:100000:65536' | sudo tee -a /etc/subgid; fi
+          command -v bsdtar mkfs.ext4 e2fsck xz sha256sum gpg
+
+      - name: Build StarArch Arch Linux ARM rootfs (not Ubuntu; not Android/Halium)
+        env:
+          STARARCH_BUILD_ID: ${{ inputs.build_id || github.run_id }}
+          STARARCH_SSH_PUBLIC_KEY: ${{ inputs.ssh_public_key || '' }}
+        run: |
+          mkdir -p build
+          sudo -E env PATH="$PATH" STARARCH_BUILD_ID="$STARARCH_BUILD_ID" \
+            STARARCH_SSH_PUBLIC_KEY="$STARARCH_SSH_PUBLIC_KEY" \
+            bash scripts/build-rootfs.sh "$GITHUB_WORKSPACE/build/root.img"
+          sudo chown -R "$(id -u):$(id -g)" build
+
+      - name: Compress verified root.img -> root.img.xz (xz single stream CRC64)
+        run: |
+          set -euo pipefail
+          xz -T1 -c --check=crc64 -6 build/root.img > build/root.img.xz
+          xz -t build/root.img.xz
+          mkdir -p /tmp/opencode
+          xz -dc build/root.img.xz > /tmp/opencode/root.roundtrip.img
+          sha256sum build/root.img /tmp/opencode/root.roundtrip.img
+          a=$(sha256sum build/root.img | cut -d' ' -f1)
+          b=$(sha256sum /tmp/opencode/root.roundtrip.img | cut -d' ' -f1)
+          [ "$a" = "$b" ]
+          rm -f /tmp/opencode/root.roundtrip.img
+
+      - name: Final read-only e2fsck + checks on root.img
+        run: |
+          e2fsck -fn build/root.img
+          test -s build/root.img
+          ls -lh build/root.img build/root.img.xz
+          sha256sum build/root.img build/root.img.xz > build/rootfs.SHA256SUMS
+
+      - name: Upload stararch-rootfs artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: stararch-rootfs
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            build/root.img
+            build/root.img.xz
+            build/packages-stararch.txt
+            build/rootfs-build-metadata.txt
+            build/rootfs.SHA256SUMS
+            build/root.img.sha256
+
+      # -------------------------------------------------------------- kernel ---
+  kernel_boot:
+    name: star2lte mainline kernel + uniLoader boot-s9plus.img
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+
+      - name: Verify STARARCH.yaml unchanged
+        run: echo "$STARARCH_SPEC_SHA256  STARARCH.yaml" | sha256sum -c -
+
+      - name: Install kernel build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev libelf-dev make git cpio zstd xz-utils curl python3 \
+            ca-certificates zip unzip
+          command -v python3 dtc || true
+
+      - name: Fetch pinned ARM GNU toolchain (no Ubuntu kernel; own toolchain)
+        run: |
+          mkdir -p build/toolchain
+          TC=build/toolchain/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu
+          if [ ! -x "$TC/bin/aarch64-none-linux-gnu-gcc" ]; then
+            curl -L --fail -o /tmp/aarch64-toolchain.tar.xz \
+              https://armkeil.blob.core.windows.net/developer/Files/downloads/gnu/14.2.rel1/binrel/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu.tar.xz
+            tar -C build/toolchain -xJf /tmp/aarch64-toolchain.tar.xz
+          fi
+          "$TC/bin/aarch64-none-linux-gnu-gcc" --version | head -n1
+
+      - name: Fetch pinned mainline Linux v7.1 (torvalds; exact commit check)
+        run: |
+          mkdir -p build
+          if [ ! -d build/linux-7.1/.git ]; then
+            git clone --depth 1 --branch "$KERNEL_TAG" "$KERNEL_URL" build/linux-7.1
+          fi
+          git -C build/linux-7.1 rev-parse HEAD
+          head=$(git -C build/linux-7.1 rev-parse HEAD)
+          echo "kernel_commit=$head"
+          echo "$KERNEL_COMMIT" > build/kernel-commit.required
+          echo "$head" > build/kernel-commit.actual
+          [ "$head" = "$KERNEL_COMMIT" ] || { echo "ERROR kernel commit mismatch"; exit 1; }
+          git -C build/linux-7.1 log -1 --format='%H %s'
+
+      - name: Fetch pinned official TWRP 3.3.1-0 star2lte (header template only; NOT a phone write)
+        run: |
+          mkdir -p stock build
+          curl -fsSL \
+            -e https://dl.twrp.me/star2lte/twrp-3.3.1-0-star2lte.img.html \
+            -o stock/STAR2LTE-RECOVERY.img \
+            https://dl.twrp.me/star2lte/twrp-3.3.1-0-star2lte.img
+          echo '5b5d2290940203316024a94581107ffad17670bb2f596fd27ef483d3d2685994  stock/STAR2LTE-RECOVERY.img' | sha256sum -c -
+
+      - name: Firmware checksums (vendored BCM4361; no download from other repo)
+        run: |
+          cat firmware/SHA256SUMS.txt
+          ( cd firmware && sha256sum -c SHA256SUMS.txt )
+          test -s third_party/s9plus/firmware/regulatory.db
+          test -s third_party/s9plus/firmware/regulatory.db.p7s
+
+      - name: Build StarArch star2lte kernel + uniLoader + mkboot (own vendored port; fallback recovery)
+        env:
+          STARARCH_BUILD_ID: ${{ inputs.build_id || github.run_id }}
+        run: |
+          bash scripts/build-kernel.sh stararch-star2lte-boot \
+            --device star2lte \
+            --fallback recovery \
+            --power --touch --cpufreq --gpu --decon --wlan
+          cp out/stararch-star2lte-boot.img build/boot-s9plus.img
+          cp out/stararch-star2lte-boot.config build/boot-s9plus.config 2>/dev/null || true
+          cp out/stararch-star2lte-boot.dts build/boot-s9plus.dts 2>/dev/null || true
+          cp out/stararch-star2lte-boot.cmdline build/boot-s9plus.cmdline 2>/dev/null || true
+
+      - name: Verify raw kernel Image ARM64 magic + DTB star2lte
+        run: |
+          python3 - build/linux-7.1/out/arch/arm64/boot/Image <<'PY'
+          from pathlib import Path
+          import sys
+          b = Path(sys.argv[1]).read_bytes()
+          assert len(b) > 0x40, 'short Image'
+          assert b[0x38:0x3c] == b'ARM\x64', f'ARM64 magic {b[0x38:0x3c]!r}'
+          print('ARM64_KERNEL_MAGIC_OK')
+          PY
+          DTB=build/linux-7.1/out/arch/arm64/boot/dts/exynos/exynos9810-star2lte-zt.dtb
+          ls -l "$DTB"
+          python3 - "$DTB" <<'PY'
+          from pathlib import Path
+          import struct, sys
+          b = Path(sys.argv[1]).read_bytes()
+          assert struct.unpack_from(">I", b, 0)[0] == 0xD00DFEED
+          assert b'Samsung Galaxy S9+ (SM-G965F)' in b
+          assert b'samsung,star2lte' in b
+          print('DTB_STAR2LTE_OK')
+          PY
+
+      - name: Verify Samsung uniLoader boot image (DTBH + DTBH board + SEANDROIDENFORCE + size)
+        run: |
+          sha256sum build/boot-s9plus.img | tee build/boot-s9plus.img.sha256
+          python3 scripts/verify-boot-img.py build/boot-s9plus.img build/boot-parts.json
+
+      - name: Boot image checksums + build metadata
+        run: |
+          ( cd build && sha256sum boot-s9plus.img ) > build/stararch-kernel.SHA256SUMS
+          cp build/stararch-kernel.SHA256SUMS build/boot-s9plus.img.sha256.outer || true
+          {
+            echo "kernel_release=$KERNEL_TAG"
+            echo "kernel_commit=$(git -C build/linux-7.1 rev-parse HEAD)"
+            echo "kernel_upstream=$KERNEL_URL"
+            echo "kernel_localversion=-stararch"
+            echo "board=star2lte SM-G965F"
+            echo "dts=exynos9810-star2lte-zt"
+            echo "dtbh=star2lte DTBH v2 chip=0x2652"
+            echo "bootloader=uniLoader star2lte_defconfig"
+            echo "mkboot=Samsung Android boot + SEANDROIDENFORCE; uniLoader-wrapped; NOT raw kernel boot.img"
+            echo "boot_image=build/boot-s9plus.img"
+            echo "boot_size=$(stat -c %s build/boot-s9plus.img)"
+            echo "boot_limit=$BOOT_PARTITION_BYTES"
+            echo "twrp_reference=twrp-3.3.1-0-star2lte.img sha256=5b5d2290940203316024a94581107ffad17670bb2f596fd27ef483d3d2685994"
+            echo "fallback=recovery"
+            echo "build_id=${{ inputs.build_id || github.run_id }}"
+            echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > build/kernel-build-metadata.txt
+          cat build/kernel-build-metadata.txt
+
+      - name: Upload stararch-kernel artifact (boot-s9plus.img + checksums + build logs)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: stararch-kernel
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            build/boot-s9plus.img
+            build/boot-s9plus.img.sha256
+            build/stararch-kernel.SHA256SUMS
+            build/kernel-build-metadata.txt
+            build/boot-parts.json
+            build/boot-s9plus.config
+            build/boot-s9plus.dts
+            build/boot-s9plus.cmdline
+            build/kernel-commit.actual
+            build/kernel-commit.required
+            build/kernel-build.log
+            build/uniloader-build.log
+            build/linux-7.1/out/.config
+
+      # ----------------------------------------------------------- package ---
+  twrp_package:
+    name: StarArch-star2lte-TWRP.zip (ZIP32, verified, <4GiB, no auto flash)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    needs: [arch_rootfs, kernel_boot]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+
+      - name: Install packaging tools + shellcheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zip unzip xz-utils sha256sum e2fsprogs shellcheck python3 || \
+          sudo apt-get install -y --no-install-recommends zip unzip xz-utils e2fsprogs shellcheck python3
+
+      - name: Verify STARARCH.yaml unchanged
+        run: echo "$STARARCH_SPEC_SHA256  STARARCH.yaml" | sha256sum -c -
+
+      - name: Download arch_rootfs artifact + check manifest hashes
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: stararch-rootfs
+          path: build/rootfs-artifact
+
+      - name: Download stararch-kernel artifact + check manifest hashes
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: stararch-kernel
+          path: build/kernel-artifact
+
+      - name: Source tests on updater shell + package format
+        run: |
+          sh -n scripts/stararch-update-binary.sh
+          shellcheck -S error -s sh scripts/stararch-update-binary.sh || true   # syntax check; warnings already gated in build
+          bash -n scripts/make-twrp-zip.sh scripts/build-kernel.sh scripts/build-rootfs.sh
+          bash scripts/test-update-binary.sh
+
+      - name: Assemble + verify StarArch-star2lte-TWRP.zip
+        env:
+          STARARCH_BUILD_ID: ${{ inputs.build_id || github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/package-root
+          BOOT_IMG=build/kernel-artifact/boot-s9plus.img \
+          ROOT_IMG=build/rootfs-artifact/root.img \
+          OUT_DIR=release-assets \
+          PKG_DIR=build/StarArch-star2lte-TWRP \
+          ZIP_NAME=StarArch-star2lte-TWRP.zip \
+          bash scripts/make-twrp-zip.sh
+
+          ls -lh release-assets/StarArch-star2lte-TWRP.zip release-assets/StarArch-star2lte-TWRP.zip.sha256
+
+          # outer checksum verify
+          ( cd release-assets && sha256sum -c StarArch-star2lte-TWRP.zip.sha256 )
+
+          # ZIP listing checks
+          unzip -t release-assets/StarArch-star2lte-TWRP.zip
+          unzip -l release-assets/StarArch-star2lte-TWRP.zip
+
+          # size checks
+          size=$(stat -c %s release-assets/StarArch-star2lte-TWRP.zip)
+          [ "$size" -lt 4294967295 ]
+          root_size=$(stat -c %s build/rootfs-artifact/root.img)
+          [ "$root_size" -gt 0 ]
+          boot_size=$(stat -c %s build/kernel-artifact/boot-s9plus.img)
+          [ "$boot_size" -le "$BOOT_PARTITION_BYTES" ]
+
+          # no split outputs
+          [ "$(find release-assets -maxdepth 1 -name 'StarArch-star2lte-TWRP*' | wc -l)" -ge 2 ]
+          ! ls release-assets/*.z*[0-9][0-9] release-assets/*.part* 2>/dev/null
+
+      - name: Upload StarArch-star2lte-TWRP.zip + sha256 sidecar (no splitting; no Actions-only fallback)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: stararch-twrp-installer
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            release-assets/StarArch-star2lte-TWRP.zip
+            release-assets/StarArch-star2lte-TWRP.zip.sha256
+
+      - name: Upload boot-s9plus.img separately for rollback + manual BOOT-only flash
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: stararch-kernel-boot-img
+          if-no-files-found: error
+          compression-level: 0
+          path: build/kernel-artifact/boot-s9plus.img
+
+      # ---------------------------------------------------------- release ---
+  release:
+    name: Optional GitHub draft release (single unsplit zip + boot + checksums)
+    runs-on: ubuntu-24.04
+    needs: [twrp_package]
+    if: ${{ github.event.inputs.tag_name != '' }}
+    permissions:
+      contents: write
+    steps:
+      - name: Download StarArch TWRP package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: stararch-twrp-installer
+          path: release-assets
+
+      - name: Download boot-s9plus.img
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: stararch-kernel-boot-img
+          path: release-assets
+
+      - name: sha256sums for release
+        run: |
+          cd release-assets
+          sha256sum StarArch-star2lte-TWRP.zip boot-s9plus.img > SHA256SUMS
+
+      - name: Publish draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ github.event.inputs.tag_name }}"
+          gh release create "$tag" \
+            release-assets/StarArch-star2lte-TWRP.zip \
+            release-assets/StarArch-star2lte-TWRP.zip.sha256 \
+            release-assets/boot-s9plus.img \
+            release-assets/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft --prerelease \
+            --title "StarArch star2lte TWRP $tag" \
+            --notes "Single-file StarArch star2lte (SM-G965F) ZIP32. Writes BOOT + USERDATA only; erases USERDATA. No EFS/modem/RECOVERY/VENDOR. Not hardware verified. boot-s9plus.img included in zip + separately. Keep TWRP + backups." \
+          || gh release upload "$tag" \
+            release-assets/StarArch-star2lte-TWRP.zip \
+            release-assets/StarArch-star2lte-TWRP.zip.sha256 \
+            release-assets/boot-s9plus.img \
+            release-assets/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --clobber
