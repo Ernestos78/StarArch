@@ -24,7 +24,7 @@ on:
   push:
     branches: [stararch-mainline]
     paths:
-      - '.github/workflows/stararch.yml'
+      - '.github/workflows/stararch-build.yml'
       - 'scripts/**'
       - 'third_party/s9plus/**'
       - 'kernel/**'

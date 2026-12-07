@@ -5,7 +5,7 @@ on:
   push:
     paths:
       - STARARCH.yaml
-      - .github/workflows/validate-stararch-spec.yml
+      - .github/workflows/stararch-spec.yml
 
 permissions:
   contents: read
