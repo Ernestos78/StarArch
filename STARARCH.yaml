@@ -1,0 +1,908 @@
+schema_version: 1
+project:
+  os_name: StarArch
+  status: research_specification
+  updated: 2026-12-07
+  goal: >-
+    Build a native Arch Linux ARM system for Samsung Galaxy S9+ SM-G965F
+    (star2lte, Exynos 9810), using a mainline Linux kernel and open device
+    support wherever possible. No Android userspace, Halium, proot, Termux,
+    or Android chroot.
+  excluded_features:
+    - cellular_modem_voice_SMS_or_mobile_data
+    - front_or_rear_cameras_and_camera_flash
+  scope_note: >-
+    This file is a build and engineering specification, not a claim that every
+    device driver is complete or that a new system has booted on the phone.
+    Hardware validation is still required.
+
+target:
+  manufacturer: Samsung
+  model: Galaxy S9+
+  model_number: SM-G965F
+  codename: star2lte
+  soc: Samsung Exynos 9810 (S5E9810)
+  cpu_architecture: aarch64
+  memory: 6_GiB
+  storage: UFS_2.1
+  excluded_variants:
+    - Snapdragon SM-G965U
+    - Galaxy S9 starlte (SM-G960F)
+
+product:
+  distribution: Arch Linux ARM
+  rootfs_architecture: aarch64
+  base_image: official_generic_aarch64_bootstrap_tarball
+  init_system: systemd
+  first_ui:
+    shell: Phosh
+    compositor: Phoc
+    on_screen_keyboard: squeekboard
+    enable_only_after: DRM_touch_GPU_and_seat_stack_are_verified
+    diagnostic_fallback: Weston_or_text_console
+  packaging:
+    deliverable: TWRP_flashable_zip
+    filename: StarArch-star2lte-TWRP.zip
+    payloads:
+      - path: boot-s9plus.img
+        format: uncompressed_Samsung_Android_boot_image_with_uniLoader_mainline_kernel_and_star2lte_DTBH
+        partition: BOOT
+      - path: root.img.xz
+        format: xz_stream_containing_a_raw_ext4_filesystem_image
+        filesystem_label: STARARCH
+        partition: USERDATA
+        zip_member_compression: store_without_deflate
+    installer_files:
+      - META-INF/com/google/android/update-binary
+      - META-INF/com/google/android/updater-script
+      - tools/arm64-static-xz
+      - tools/arm64-static-sha256sum
+      - tools/arm64-static-e2fsck (if the tested TWRP build lacks a suitable e2fsck)
+      - SHA256SUMS
+      - build-metadata.json
+      - README-install-and-recovery.txt
+    transfer:
+      required_source: TWRP_readable_external_microSD_or_verified_USB_OTG_storage
+      forbid_source_on_internal_storage_backed_by_USERDATA: true
+      avoid_adb_sideload_for_large_zip: true
+      require_zip32_no_zip64_and_total_size_below_4_GiB: true
+    build_only: true
+    hardware_install_or_flash_in_this_task: false
+
+architecture:
+  kernel_and_device_support_are_separate_from_rootfs: true
+  build_host: GitHub_Actions
+  local_builds: false
+  boot_chain_reference:
+    - Samsung S-Boot remains untouched
+    - BOOT receives the uniLoader-wrapped Samsung-format image, never the raw kernel-only boot.img
+    - the boot image uses the star2lte DTBH table and the validated boot-header layout
+    - kernel initramfs discovers the GPT USERDATA partition, validates the StarArch root marker, mounts ext4, then performs switch_root
+    - TWRP remains installed on RECOVERY and is not part of the installer write set
+  known_good_boot_artifact_name: boot-s9plus.img
+  boot_artifact_source: >-
+    Existing reference workflow creates dist/uniloader/boot-s9plus.img with
+    scripts/build/pack_uniloader.sh. The raw dist/m71-*/boot.img is not the
+    validated phone boot image; preserve the uniLoader packaging path.
+  root_device_resolution:
+    required: true
+    current_reference_behavior: >-
+      The reference production init still hardcodes /dev/sda25 and its log says
+      Ubuntu. That implementation must be adapted before it can boot StarArch.
+    required_stararch_behavior:
+      - bounded_wait_for_block_device_whose_GPT_PARTNAME_is_USERDATA
+      - resolve_by_name_or_sysfs_uevent_not_by_sda_index
+      - mount_ext4_and_require_etc_stararch_release_and_executable_sbin_init
+      - drop_to_recovery_rescue_console_on_timeout_identity_or_mount_failure
+    do_not_use_filesystem_label_as_a_substitute_for_GPT_partition_identity: true
+    known_reference_mapping_only: /dev/block/platform/11120000.ufs/by-name/USERDATA_resolves_to_sda25_on_reference_setup
+
+kernel:
+  family: Linux_mainline
+  upstream: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
+  revision_policy: pin_release_or_commit_and_record_exact_sha
+  baseline_reference:
+    repository: https://github.com/Ernestos78/galaxy-s9plus-mainline-linux
+    latest_observed_ci_run: 47642192182
+    observation_is_historical_not_current_CI_validation: true
+    observed_branch: main
+    observed_kernel_line: 6.8.0_in_vm_log; repository_describes_mainline_7.1
+    note: >-
+      Treat the run and repository as experimental reference material. Audit
+      the exact workflow revision and kernel commit before reusing outputs.
+      Do not claim that a run's VM test proves phone hardware works.
+  board_support:
+    dts: exynos9810-star2lte
+    source_policy: upstream_DTS_first_then_small_reviewable_star2lte_patch
+    preserve_uniLoader_boot_header_and_DTBH_requirements: true
+  boot_image_requirements:
+    - use_the_uniLoader_wrapped_image_not_raw_kernel_boot_img
+    - include_star2lte_board_DTB_and_validate_DT_table
+    - preserve_the_Samsung_boot_header_layout_and_SEANDROIDENFORCE_trailer
+    - use_pinned_official_star2lte_TWRP_image_only_as_a_build_template_not_as_a_phone_write
+    - current_reference_template: TWRP_3.3.1-0_star2lte_SHA256_5b5d2290940203316024a94581107ffad17670bb2f596fd27ef483d3d2685994
+    - record_input_TWRP_template_hash_and_uniLoader_revision
+    - publish_SHA256_for_boot_image
+    - assert_final_boot_image_fits_runtime_BOOT_partition_capacity
+  initramfs_root_handoff:
+    required: true
+    must_replace_reference_Ubuntu_specific_init: true
+    requirements:
+      - discover_USERDATA_by_GPT_PARTNAME_with_bounded_wait
+      - mount_ext4_read_write_and_check_etc_stararch_release
+      - preserve_TWRP_recovery_magic_and_rescue_console_behavior
+      - switch_root_to_Arch_systemd_at_sbin_init
+      - never_assume_device_node_sda25
+  required_subsystems:
+    - name: UFS_storage
+      upstream_driver_family: ufshcd_and_Exynos9810_PHY
+      state: documented_working_in_reference_repo_on_star2lte
+      limitation: custom_Exynos9810_UFS_glue_and_calibration_required; not_upstream_complete
+      validation: kernel_logs_and_read_only_rootfs_mount_in_CI_where_possible
+    - name: display
+      upstream_driver_family: DRM_DSI_and_Exynos_DECON
+      state: documented_working_in_reference_repo_on_star2lte
+      limitation: custom_DECON_driver_and_panel_handoff; brightness_and_power_management_need_separate_checks
+      validation: hardware_only
+    - name: GPU
+      driver: Panfrost_for_Mali_G72
+      state: documented_working_in_reference_repo_on_star2lte
+      limitation: Panfrost_needs_custom_board_clock_rail_and_power_domain_setup
+      validation: render_node_and_render_test_on_hardware
+    - name: touchscreen
+      controller: Samsung_S6SY761
+      state: documented_touch_input_in_reference_boot; verify_exact_StarArch_device_tree_and_firmware
+      validation: touch_input_events_on_hardware
+    - name: Wi-Fi
+      chipset: Broadcom_BCM4361_PCIe
+      kernel_driver: brcmfmac_plus_Exynos9810_PCIe_host_support
+      state: documented_working_in_reference_repo_on_star2lte_with_known_rekey_reconnect_issue
+      firmware_required:
+        - brcm/brcmfmac4361-pcie.bin
+        - brcm/brcmfmac4361-pcie.txt
+        - brcm/brcmfmac4361-pcie.clm_blob
+      firmware_policy: >-
+        Firmware/NVRAM/CLM are proprietary device files in the reference
+        inventory. Record exact source, SHA-256, and redistribution terms.
+        Do not include them in a public image until redistribution is cleared;
+        support a user-supplied firmware input in CI/build instructions.
+      validation: >-
+        Require probe success, firmware load success, scan and association
+        evidence on star2lte. Package presence alone is not proof of working Wi-Fi.
+    - name: Bluetooth
+      chipset: Broadcom_BCM4361_Bluetooth_function
+      transport: UART_BT_H4; Samsung_board_tree_maps_UART_BT_and_control_GPIOs
+      kernel_options_to_audit:
+        - CONFIG_BT
+        - CONFIG_BT_HCIUART
+        - CONFIG_BT_HCIUART_BCM
+        - serdev_or_hciattach_support_as_appropriate
+      firmware_candidate: brcm/bcm4361B2_semco.hcd
+      state: Linux_reference_has_BT_disabled; separate_HakiOS_port_saw_partial_BT_on_SM-G965N
+      non_linux_evidence: >-
+        Scion's star2lte device record reports BCM4361 UART_BT powered and
+        patched at 4 Mbaud with an LE scan on an SM-G965N. This is useful
+        hardware evidence, not a Linux driver or SM-G965F test.
+      reason: >-
+        The Linux reference kernel disables CONFIG_BT and does not bring up
+        UART_BT. Linux still needs board power/pinctrl/baud setup, HCI attach,
+        firmware delivery and BlueZ integration.
+      required_work:
+        - trace_UART_controller_pinctrl_clock_and_power_from_stock_DTS_or_hardware_docs
+        - verify_mainline_UART_and_Bluetooth_binding_support
+        - enable_BT_kernel_options_and_choose_serdev_or_hciattach_path
+        - document_firmware_provenance_hash_and_redistribution_status
+        - verify_HCI_adapter_and_scan_pair_audio_profiles_on_phone
+      validation: hardware_only
+    - name: USB_gadget
+      functions: USB_network_and_serial_console
+      state: USB_ACM_console_and_NCM_gadget_documented_working_in_reference; host_and_OTG_roles_need_validation
+      validation: host_detects_network_interface_and_console
+    - name: battery_and_charging
+      components: MAX17042_gauge_and_MAX77705_charger
+      state: MAX77705_charging_and_MAX17042_gauge_documented_working_in_reference; revalidate_in_StarArch
+      validation: battery_capacity_voltage_current_and_safe_charging_on_hardware
+    - name: audio
+      state: >-
+        Linux_reference_audio_unverified; separate_HakiOS_star2lte_port_has_partial_speaker_playback
+      board_parts:
+        abox: Samsung_Exynos_ABOX_audio_block_and_UAIF1_I2S
+        codec: Cirrus_Logic_CS47L93_on_SPI
+        speaker_amplifiers: MAX98512_at_I2C_0x39_and_0x3a
+      mainline_status:
+        cs47l93: >-
+          Mainline Madera MFD and CS47L92/93 codec family support exist; board
+          SPI/pinctrl/regulator/clock/IRQ setup and machine routing still need
+          validation.
+        max98512: no_confirmed_mainline_codec_driver_found; implement_or_port_audited_ASoC_support
+        exynos9810_abox: >-
+          No verified Exynos9810 ABOX machine/CPU-DAI driver in the current
+          mainline port; automotive ABOX work is not automatically compatible.
+      non_linux_evidence: >-
+        Scion's star2lte port reports speaker playback through ABOX and both
+        MAX98512 amps, but without the ABOX Cortex-M firmware/calliope and DSM
+        tuning, so bass is limited. Microphone, earpiece and headphones were
+        not checked on that S9+.
+      required_work:
+        - enable_and_validate_mainline_Madera_CS47L93_SPI_codec_support
+        - build_an_Exynos9810_ASoC_machine_card_for_ABOX_UAIF1_and_MAX98512
+        - decide_between_ABOX_bypass_playback_and_loading_licensed_DSP_firmware
+        - add_jack_detection_headset_mic_earpiece_and_recording_routes
+        - use_Arch_ALSA_PipeWire_WirePlumber_userspace_after_kernel_PCM_works
+      firmware_policy: >-
+        Samsung calliope/DSM audio firmware is proprietary in Android vendor
+        inventories. Do not bundle it without redistribution permission; first
+        test an open ABOX-bypass speaker path.
+    - name: cellular_modem
+      state: explicitly_out_of_scope
+    - name: cameras_and_camera_flash
+      state: explicitly_out_of_scope
+    - name: suspend_and_deep_idle
+      state: known_risk
+      note: Keep suspend disabled until wake sources and resume are verified.
+
+  additional_device_features:
+    - name: CPU_frequency_thermal_and_power_domains
+      hardware: Exynos_M3_and_Cortex_A55_clusters
+      kernel_support: cpufreq_cpuidle_thermal_sensors_cooling_clocks_regulators_PM_domains
+      state: partial_reference_work_exists; audit_DTS_and_validate_each_cluster
+    - name: SoC_buses_and_pinctrl
+      components: GPIO_pinctrl_I2C_SPI_UART_DMA_and_interrupt_controllers
+      state: enable_only_controllers_used_by_verified_star2lte_board_nodes
+      validation: probe_logs_and_bus_device_enumeration
+    - name: internal_audio_and_headphone_jack
+      hardware_to_identify:
+        - Exynos_ABOX_audio_subsystem
+        - codec_and_external_speaker_amplifier_from_board_sources
+        - 3.5mm_headset_jack_detection_and_routing
+      state: mainline_audio_path_unverified
+      validation: speaker_headphones_microphone_capture_and_routing_tests
+      firmware_policy: record_source_hash_and_license_before_staging_DSP_or_codec_firmware
+    - name: NFC
+      hardware_candidate: >-
+        Samsung S3NRN82 firmware is listed by Android vendor trees; PN553 is
+        also identified in a public S9+ connectivity schematic. Confirm the
+        exact SM-G965F NFC controller revision and wiring before binding.
+      kernel_support_to_audit: NFC_NCI_I2C_IRQ_GPIO_regulator_and_userspace_stack
+      state: hardware_present; exact_controller_binding_and_native_Linux_stack_unverified
+      firmware_candidate: vendor_firmware_nfc_sec_s3nrn82_firmware_bin
+      firmware_policy: proprietary_firmware_requires_user_supply_or_redistribution_review
+      validation: controller_enumeration_and_NFC_discovery_test
+    - name: GNSS_receiver
+      hardware: Broadcom_BCM4775_location_and_sensor_hub
+      state: star2lte_HakiOS_record_says_GNSS_not_running; mainline_driver_not_found
+      transport: Broadcom_binary_protocol_over_SPI_with_host_patch_at_each_power_up
+      open_driver_leads:
+        - Google_GPL_bbd_and_bcm_gps_spi_sources_in_downstream_kernel_trees
+        - exynos-linux_samsung-gtactive3wifi_sensorhub_research_for_related_chip_family
+      proprietary_dependency: Samsung_SensorHub.patch_and_lhd_GNSS_firmware_service
+      required_work:
+        - add_star2lte_BCM4775_SPI_USI_node_GPIOs_IRQ_clocks_and_regulators
+        - audit_and_port_GPL_bbd_SPI_protocol_driver_without_vendor_android_runtime
+        - document_user_supplied_or_redistributable_firmware_path
+        - expose_NMEA_or_GNSS_measurements_to_native_gpsd_and_GeoClue
+      reason_not_ready: >-
+        Mainline GNSS has no BCM4775 binary-protocol driver; the sensor hub
+        needs a firmware patch after power-up and the matching star2lte SPI,
+        pin and regulator setup is not enabled in the current DTS.
+      validation: standalone_fix_and_position_updates_without_cellular_services
+    - name: sensors
+      hardware_reported:
+        - accelerometer
+        - geomagnetic_compass
+        - barometer
+        - proximity
+        - RGB_ambient_light
+        - hall_effect
+        - heart_rate_and_SpO2
+        - iris_scanner_sensors
+        - sensor_hub_motion_coprocessor
+      state: inventory_known; exact_chip_IDs_buses_and_interrupts_need_audit
+      kernel_support: use_upstream_IIO_input_and_sensor_hub_drivers_when_exact_parts_match
+      star2lte_evidence: >-
+        The separate Scion star2lte record reports the BCM4775 sensor hub
+        initialized and accelerometer/gyroscope samples on an SM-G965N; light,
+        magnetometer, barometer and steps were unfinished. This is non-Linux
+        research evidence, not native Linux support.
+      validation: identify_each_chip_then_read_samples_through_kernel_interfaces
+      note: Do_not_assume_Android_sensor_HAL_features_exist_in_mainline
+    - name: fingerprint_reader
+      state: hardware_present_exact_part_and_Linux_driver_unconfirmed
+      identification_lead: >-
+        Samsung Android vendor trees package libsynaFpSensorTestNwd.so, which
+        suggests a Synaptics-related vendor component but does not identify
+        the reader silicon or prove that this is the production auth driver.
+      linux_status: no_verified_star2lte_libfprint_or_mainline_sensor_driver_found
+      required_work:
+        - read_star2lte_vendor_DTS_and_fingerprint_HAL_for_bus_reset_IRQ_and_power
+        - identify_sensor_part_and_protocol_before_selecting_libfprint_route
+        - check_libfprint_support_and_TEE_or_signed_firmware_dependencies
+      reason_not_ready: >-
+        Android vendor HAL/test blobs are not a native Linux driver; the exact
+        sensor interface and any TrustZone dependency remain unknown.
+      validation: fprintd_enroll_and_verify_with_local_PAM_test_only_after_driver_review
+    - name: haptics_vibration_and_buttons
+      hardware_candidate: MAX77705_haptic_PWM_path_plus_physical_input_keys
+      state: verify_board_DTS_PWM_power_and_input_bindings
+      validation: input_events_and_short_vibrator_test
+    - name: notification_LED
+      state: identify_exact_LED_controller_and_DTS_node
+      validation: Linux_LED_class_brightness_and_trigger_interfaces
+    - name: microSD
+      hardware: hybrid_SIM_microSD_slot_on_supported_variants; up_to_400_GB_reported
+      mainline_status: >-
+        Standard Linux MMC/SD stack is available, but the current upstream
+        Exynos9810 DTS has no SD/MMC host node and the StarArch board node is
+        not yet defined.
+      required_work:
+        - identify_the_exact_star2lte_SD_host_controller_and_pins_in_Samsung_DTS
+        - add_board_node_using_the_matching_upstream_Exynos_SD_host_driver
+        - configure_card_detect_power_rails_and_voltage_switching
+      validation: detect_card_read_CID_and_mount_read_only_before_write_tests
+    - name: USB_C_OTG_and_charging
+      hardware: Exynos9810_USB_DRD_PHY_and_MAX77705_MUIC_charger
+      state: gadget_path_exists_in_reference; OTG_role_MUIC_and_power_supply_need_validation
+      validation: host_device_roles_data_transfer_and_safe_charging_status
+    - name: Qi_wireless_charging
+      state: hardware_feature_reported; receiver_chip_and_power_supply_binding_unverified
+      validation: identify_receiver_and_read_charge_status
+    - name: display_brightness_and_power
+      hardware: AMOLED_DSI_panel_without_conventional_backlight
+      state: display_port_exists; brightness_and_power_sequence_need_validation
+      validation: brightness_range_and_repeated_screen_on_off_tests
+    - name: watchdog_reboot_and_crash_logs
+      components: Exynos_watchdog_reset_pstore_and_ramoops
+      state: reference_implementation_exists; confirm_logs_survive_failed_boot
+      validation: CI_configuration_checks_then_hardware_reboot_cycles
+    - name: Android_secure_features
+      state: Knox_TrustZone_and_vendor_authentication_are_out_of_scope_for_native_Linux
+      note: Do_not_claim_equivalence_to_Android_secure_hardware_features.
+
+  reference_driver_status:
+    evidence_scope: >-
+      These statuses describe the separate SheroAbi mainline reference project
+      and its own device reports. They do not mean StarArch is built or tested.
+      GitHub Actions run 47642192182 passed kernel and Ubuntu build jobs, but
+      its VM cannot validate phone-only devices.
+    documented_working_on_reference_star2lte:
+      - UFS_storage_and_root_filesystem_mount
+      - DECON_display_scanout
+      - Mali_G72_Panfrost_rendering_with_custom_power_clock_support
+      - S6SY761_touch_input
+      - BCM4361_WiFi_with_required_firmware
+      - USB_ACM_and_NCM_gadget_path
+      - MAX17042_battery_gauge_and_MAX77705_charging
+      - CPU_frequency_scaling
+      - watchdog_and_pstore_recovery_path
+    working_with_known_limitations:
+      - feature: WiFi
+        limitation: failed_group_rekey_can_drop_connection; reference_has_reconnect_guard
+      - feature: warm_reboot
+        limitation: some_warm_reboots_hang_early; watchdog_is_mitigation_not_fix
+      - feature: suspend_and_deep_idle
+        limitation: suspend_resume_is_broken_and_deep_idle_states_are_disabled
+      - feature: GPU_power_management
+        limitation: conservative_voltage_and_power_settings_needed_for_stability
+    not_enabled_or_not_working_in_reference:
+      - feature: Bluetooth
+        reason: reference_kernel_is_built_without_CONFIG_BT_and_HCI_UART_is_not_attached
+      - feature: audio
+        reason: no_verified_mainline_ABOX_codec_DSP_route_and_firmware_setup
+    unverified_or_not_implemented_in_SheroAbi_mainline_reference:
+      - NFC
+      - GNSS_without_cellular_services
+      - fingerprint_reader
+      - iris_scanner
+      - accelerometer_gyroscope_compass_barometer_proximity_light_hall_and_heart_rate_sensors
+      - sensor_hub_motion_features
+      - haptics_vibration_and_notification_LED
+      - microSD
+      - Qi_wireless_charging
+      - USB_OTG_host_role
+      - complete_headset_microphone_and_audio_routing
+    explicitly_out_of_scope:
+      - cellular_modem
+      - cameras_and_camera_flash
+    non_linux_hardware_research_star2lte_SM_G965N:
+      project: Scion_HakiOS_iOS_16_5; not_a_Linux_distribution_or_driver_source
+      evidence_model: SM_G965N_Korean_S9_plus; same_Exynos9810_family_but_not_the_target_SM_G965F
+      partially_seen_on_phone:
+        - audio: speakers_play_through_ABOX_and_dual_MAX98512; limited_bass; codec_mic_recorded; headset_not_tested
+        - Bluetooth: BCM4361_patch_loaded_at_4_Mbaud_and_BLE_scan_seen; pairing_and_audio_not_seen
+        - sensors: BCM4775_hub_and_accelerometer_gyroscope_seen; light_magnetometer_barometer_steps_incomplete
+        - GNSS: not_running
+      portability_rule: >-
+        Reuse board addresses, pins, protocol notes and test hypotheses only.
+        Do not copy XNU/HakiOS drivers into the Linux kernel; implement using
+        Linux APIs and audit each reused source license.
+      source_caveat: >-
+        Scion's current device.conf gives dated SM-G965N test results, while
+        its README still contains an older statement that no S9+ run had been
+        done. Treat the dated device.conf entries as reported test evidence,
+        but keep their scope limited to that contributor's SM-G965N and HakiOS.
+    postmarketOS_downstream_Linux_star2lte:
+      kernel: Samsung_downstream_Linux_4_9
+      initial_device_MR_tested: [boot, display, touchscreen, WiFi]
+      not_evidence_for: [mainline_kernel, audio, Bluetooth, GNSS, fingerprint, microSD]
+      note: This is useful Linux device configuration and firmware packaging prior art, not mainline support.
+
+firmware_and_licensing:
+  kernel_source_license: GPL_2.0_only_or_as_indicated_per_file
+  firmware_is_not_kernel_source: true
+  inventory_reference: >-
+    Reference repository firmware/README.md lists BCM4361 Wi-Fi firmware,
+    NVRAM, CLM, Bluetooth patchram, and wireless regulatory database.
+  public_artifact_rule: >-
+    Include only firmware with confirmed redistribution rights. Otherwise,
+    accept a user-supplied file via a documented, checksum-checked CI input or
+    private artifact flow; never commit private stock firmware or secrets.
+  provenance_fields_required:
+    - filename
+    - origin_and_model
+    - source_url_or_user_supplied_flag
+    - sha256
+    - license_or_redistribution_status
+    - kernel_firmware_name_expected_by_driver
+
+rootfs:
+  source_url: https://archlinuxarm.org/platforms/armv8/generic
+  source_archive: ArchLinuxARM-aarch64-latest.tar.gz
+  source_format: official_signed_AArch64_bootstrap_tarball_not_a_phone_disk_image
+  source_lock_file: ci/archlinuxarm-rootfs.lock
+  lock_file_fields: [archive_url, archive_sha256, detached_signature_url, signing_key_fingerprint]
+  pacman_keyring_setup: initialize_and_populate_archlinuxarm_keyring_in_isolated_build_root_before_installing_packages
+  source_verification:
+    verify_official_detached_signature_before_extraction: true
+    pin_and_record_signing_key_fingerprint: true
+    require_locked_archive_sha256_for_release_build: true
+    record_sha256_after_signature_verification: true
+    refuse_unpinned_latest_for_release_artifacts: true
+  build_method:
+    runner: GitHub_Actions_x86_64
+    use_qemu_user_static_and_binfmt_for_AArch64_package_setup: true
+    extract_as_root_preserving_numeric_owners_acls_and_xattrs: true
+    do_not_build_or_boot_the_distribution_kernel_package: true
+    initialize_and_populate_Arch_Linux_ARM_pacman_keyring_before_package_install: true
+    verify_required_desktop_packages_exist_for_AArch64_before_installing: true
+    remove_or_explicitly_exclude_linux_aarch64_kernel_from_final_rootfs: true
+    install_Arch_packages_with_pacman_and_record_exact_versions: true
+  image:
+    intermediate_filename: root.img
+    final_filename: root.img.xz
+    filesystem: ext4
+    label: STARARCH
+    block_size: 4096
+    fixed_initial_size_bytes: configured_and_checked_against_minimum_supported_USERDATA_capacity
+    sparse_during_CI: true
+    first_boot_grow_filesystem_to_USERDATA: required_systemd_one_shot_service
+    require_marker_file: /etc/stararch-release
+    require_executable_init: /sbin/init
+  compression:
+    format: xz_single_stream_with_CRC64
+    command_policy: record_xz_version_and_use_deterministic_single_thread_CRC64_options
+    verify_before_packaging: xz_test_then_decompress_to_temporary_file_and_compare_sha256
+    keep_root_img_as_intermediate_only: true
+    package_root_img_xz_without_zip_deflate: true
+  initial_packages:
+    - base
+    - systemd
+    - networkmanager
+    - openssh
+    - sudo
+    - e2fsprogs
+    - bluez
+    - bluez-utils
+    - mesa
+    - weston (diagnostic fallback only)
+    - phosh
+    - phoc
+    - squeekboard
+  firmware:
+    policy: only_include_files_with_reviewed_redistribution_rights
+    proprietary_BCM4361_wifi_firmware: optional_user_supplied_CI_input_with_SHA256
+    no_private_firmware_or_CI_secrets_in_public_artifacts: true
+  account_policy:
+    remove_or_lock_ArchLinuxARM_default_root_and_alarm_passwords: true
+    no_shared_default_password: true
+    generate_unique_ssh_host_keys_on_first_boot: true
+    root_ssh_login: disabled
+    configure_nonroot_user_via_documented_firstboot_or_public_ssh_key_input: true
+    do_not_embed_private_SSH_keys_or_passwords_in_image: true
+  services:
+    enable_after_validation:
+      - NetworkManager
+      - sshd (key_based_access_only_until_user_sets_a_password)
+      - usb-gadget_NCM_or_ECM_network_plus_ACM_console_after_real_phone_validation
+      - bluetooth (only after HCI transport is working)
+      - Phosh_session_manager (only after DRM_touch_and_GPU_validation)
+    avoid_enabling_unverified_device_units: true
+  first_boot_target:
+    initial: multi-user.target_with_USB_or_serial_rescue_access
+    graphical: enable_only_after_display_touch_GPU_and_seat_tests
+  validation:
+    - verify_archive_signature_and_archive_sha256
+    - e2fsck_read_only_on_unmounted_root_img
+    - read_only_mount_and_check_os_release_marker_sbin_init_systemd_and_expected_packages
+    - verify_root_img_xz_integrity_and_exact_decompressed_sha256
+    - boot_test_rootfs_in_AArch64_QEMU_as_userspace_only_not_as_phone_hardware_proof
+    - verify_USB_console_and_network_units_are_present_but_do_not_treat_VM_failure_as_phone_failure
+  size_policy:
+    root_img_xz_and_final_zip_must_fit_TWRP_ZIP32_limit: true
+    assert_uncompressed_root_img_fits_actual_USERDATA_capacity_in_TWRP_preflight: true
+    record_image_uncompressed_size_and_compressed_size_in_metadata: true
+
+github_actions:
+  repository: Ernestos78/galaxy-s9plus-mainline-linux
+  workflow_file_for_new_work: .github/workflows/stararch.yml
+  implementation_state: specified_but_not_yet_present_or_run
+  triggers:
+    - workflow_dispatch
+    - push_to_StarArch_feature_branch_paths_only
+  branch_policy: feature_branch_such_as_stararch-mainline
+  preserve_existing_workflow: true
+  jobs:
+    - name: arch_rootfs
+      independent_of_kernel_job: true
+      tasks:
+        - read_ci_archlinuxarm_rootfs_lock_and_fetch_exact_locked_archive_and_signature
+        - fetch_locked_official_Arch_Linux_ARM_AArch64_tarball_and_verify_signature_and_SHA256
+        - extract_as_root_preserving_metadata_and_provision_with_QEMU_user_static
+        - initialize_and_populate_Arch_Linux_ARM_pacman_keyring
+        - verify_required_AArch64_packages_exist_in_configured_repositories
+        - remove_distribution_kernel_and_apply_StarArch_rootfs_configuration
+        - install_and_record_exact_Arch_package_versions
+        - stage_only_licensed_or_explicitly_user_supplied_firmware
+        - create_ext4_root_img_with_STARARCH_label_and_release_marker
+        - unmount_then_run_read_only_e2fsck_and_inspect_rootfs
+        - compress_to_root_img_xz_and_verify_xz_and_decompressed_SHA256
+        - emit_root_img_xz_SHA256SUMS_and_build_metadata
+      artifact_name: stararch-rootfs
+      required_payload: root.img.xz
+    - name: kernel_boot
+      independent_of_rootfs_job: true
+      tasks:
+        - checkout_pinned_kernel_and_star2lte_patchset
+        - adapt_initramfs_from_Ubuntu_hardcoded_sda25_handoff_to_USERDATA_partition_discovery
+        - build_kernel_star2lte_DTB_and_initramfs
+        - build_uniLoader_wrapped_Samsung_boot_image
+        - validate_ARM64_magic_DT table_DTBH_board_identity_SEANDROIDENFORCE_and_size
+        - emit_boot_image_SHA256SUMS_and_build_metadata
+      artifact_name: stararch-kernel
+      required_payload: boot-s9plus.img
+    - name: twrp_package
+      depends_on:
+        - arch_rootfs
+        - kernel_boot
+      tasks:
+        - download_both_job_artifacts_and_check_their_manifest_hashes
+        - build_zip32_TWRP_custom_update_binary_and_minimal_updater_script
+        - include_or_verify_pinned_ARM64_static_xz_and_SHA256_tools_or_tested_TWRP_equivalents
+        - verify_TWRP_has_e2fsck_and_blockdev_or_include_reviewed_static_helpers
+        - assemble_package_with_root_img_xz_stored_without_deflate_and_boot_image
+        - require_final_zip_below_4_GiB_and_refuse_Zip64_output
+        - run_ZIP_listing_checks_shell_syntax_and_target_guard_tests_on_fake_block_files
+        - check_uncompressed_root_image_size_against_supported_partition_floor
+        - generate_inner_SHA256SUMS_metadata_and_outer_zip_SHA256_sidecar
+      artifact_name: stararch-twrp-installer
+      required_payload: StarArch-star2lte-TWRP.zip
+      never_run_updater_against_physical_device: true
+  reproducibility:
+    pin_actions_by_full_commit_sha: true
+    pin_kernel_and_uniLoader_commits: true
+    lock_arch_rootfs_archive_digest_and_signature_key_fingerprint: true
+    record_rootfs_archive_hash_and_package_versions: true
+    publish_sha256_for_all_final_artifacts: true
+    retain_build_metadata_and_logs: true
+
+twrp_zip:
+  status: design_only_not_yet_built_or_tested_on_TWRP
+  filename: StarArch-star2lte-TWRP.zip
+  format:
+    recovery: official_TWRP_for_star2lte_only
+    installer: custom_update-binary_shell_installer_with_minimal_updater-script
+    zip_variant: ZIP32_no_Zip64
+    maximum_total_size_bytes: 4294967295
+    maximum_size_note: >-
+      The ZIP must remain below 4 GiB. Large ADB sideload transfers have a
+      separate 32-bit size limitation; place the package on TWRP-readable
+      external storage instead of relying on sideload.
+    root_payload_member: root.img.xz_stored_without_outer_zip_compression
+  input_requirements:
+    - package_from_external_microSD_or_USB_OTG_that_this_TWRP_build_can_read
+    - never_package_from_internal_storage_or_adb_sideload_when_USERDATA_will_be_replaced
+    - exact_star2lte_TWRP_runtime_compatibility_tested_before_release
+    - both_payload_hashes_and_xz_stream_validated_before_first_partition_write
+  target_assertions_before_any_write:
+    - recovery_reports_device_star2lte_and_available_model_identity_agrees_with_SM-G965F
+    - BOOT_by_name_resolves_to_a_block_device_with_GPT_PARTNAME_BOOT
+    - USERDATA_by_name_resolves_to_a_block_device_with_GPT_PARTNAME_USERDATA
+    - BOOT_and_USERDATA_resolve_to_distinct_expected_partition_devices
+    - package_source_is_not_on_USERDATA_or_a_child_mount
+    - all_inner_and_outer_checksums_pass
+    - xz_test_passes_and_metadata_uncompressed_size_matches_payload
+    - boot_image_fits_actual_BOOT_capacity
+    - root_image_fits_actual_USERDATA_capacity
+    - all_preflight_checks_complete_before_any_write
+  allowed_partition_targets:
+    - BOOT
+    - USERDATA
+  prohibited_targets:
+    - EFS
+    - RECOVERY
+    - SYSTEM
+    - VENDOR
+    - MODEM
+    - RADIO
+    - BOOTLOADER
+    - all_unlisted_partitions
+  updater_requirements:
+    - print_clear_warning_that_replacing_USERDATA_erases_all_existing_user_data_and_OS_data
+    - stop_on_first_error_and_print_actionable_message
+    - refuse_unrecognized_or_conflicting_device_identity
+    - resolve_only_named_partitions_and_recheck_realpath_and_GPT_name_before_each_write
+    - reject_any_partition_alias_that_resolves_to_a_prohibited_or_unlisted_target
+    - unmount_USERDATA_and_every_child_mount_then_verify_no_mount_or_dm_holder_remains
+    - keep_installer_payload_on_external_storage_throughout_the_install
+    - use_pinned_static_ARM64_xz_SHA256_and_e2fsck_utilities_with_licenses_in_the_ZIP_or_tested_TWRP_equivalents
+    - stream_decompressed_root_img_xz_directly_to_USERDATA_without_staging_the_multi_GB_image_in_RAM
+    - write_root_img_xz_to_USERDATA_then_verify_before_writing_boot_s9plus_img_to_BOOT
+    - use_only_the_two_explicitly_allowed_partition_targets
+    - sync_after_each_partition_write
+    - read_back_and_verify_boot_bytes_and_root_image_bytes_or_run_equivalent_full_readback_hashes
+    - run_read_only_e2fsck_on_the_written_USERDATA_filesystem_before_reporting_success
+    - verify_TWRP_provided_e2fsck_and_blockdev_tools_or_include_reviewed_static_helpers
+    - leave_the_phone_in_TWRP_and_do_not_auto_reboot
+    - never_report_success_if_any_extract_decompress_write_sync_readback_or_fsck_step_fails
+  failure_behavior:
+    - report_if_BOOT_or_USERDATA_was_already_written_before_later_failure
+    - do_not_touch_RECOVERY_so_TWRP_remains_the_recovery_path
+    - instruct_user_to_remain_in_TWRP_and_reinstall_a_complete_known_good_pair_after_partial_write
+  ci_policy: >-
+    Never run the updater on a physical phone in CI. Run shell and format
+    checks plus tests against temporary regular files standing in for BOOT
+    and USERDATA; assert every prohibited target remains unchanged.
+
+development_plan:
+  - id: audit
+    priority: 1
+    work: >-
+      Audit the selected reference commit, kernel revision, DTS, driver patches,
+      boot packaging, initramfs root selection, firmware blobs and per-file licenses.
+    completion: exact_source_manifest_and_unverified_items_documented
+  - id: rootfs
+    priority: 2
+    work: >-
+      Build Arch Linux ARM from its signature-verified, digest-locked AArch64
+      bootstrap archive in GitHub Actions. Create and validate root.img as an
+      ext4 STARARCH filesystem, then produce and verify root.img.xz. Remove
+      default credentials and the unused distro kernel. Keep rootfs separate
+      from kernel/device support.
+    completion: root_img_xz_passes_signature_hash_ext4_and_package_checks
+  - id: boot_artifact
+    priority: 3
+    work: >-
+      Adapt the existing Ubuntu-specific initramfs to find GPT PARTNAME=USERDATA,
+      require /etc/stararch-release, mount ext4, and switch_root to Arch systemd.
+      Build and validate the pinned mainline kernel, star2lte DTBH and
+      uniLoader-wrapped boot-s9plus.img without changing RECOVERY.
+    completion: initramfs_and_boot_image_checks_pass_in_Actions
+  - id: audio
+    priority: 4
+    work: >-
+      Build a Linux ASoC path for speaker playback first: validate mainline
+      CS47L93 Madera support, then ABOX UAIF1 and MAX98512 integration. Add
+      headphones and microphones after speaker playback is proven.
+    completion: ALSA_playback_and_capture_path_works_on_star2lte
+  - id: bluetooth
+    priority: 5
+    work: >-
+      Trace UART_BT, PCAL6524 BT enable, pinctrl, clocks and reset from the
+      Samsung board tree. Enable mainline HCI UART Broadcom support and deliver
+      the correctly licensed BCM4361 patch firmware to BlueZ.
+    completion: Linux_HCI_adapter_scans_pairs_and_transfers_audio_on_SM_G965F
+  - id: gnss
+    priority: 6
+    work: >-
+      Add the BCM4775 SPI/USI board node and port/audit the GPL bbd/bcm_gps_spi
+      transport. Keep proprietary SensorHub.patch user supplied unless its
+      redistribution terms are confirmed; expose location to gpsd/GeoClue.
+    completion: standalone_GNSS_fix_in_native_Linux_without_cellular_services
+  - id: microsd
+    priority: 7
+    work: >-
+      Locate the card host, GPIO, rail and voltage-switch details in the
+      star2lte Samsung DTS, then add the matching upstream MMC/SD controller
+      node and test card detection.
+    completion: card_detects_and_mounts_read_only_then_read_write
+  - id: fingerprint
+    priority: 8
+    work: >-
+      Identify the exact sensor and bus from star2lte device/vendor trees.
+      Check libfprint/fprintd support and whether Samsung's proprietary HAL
+      depends on TrustZone; do not assume the Syna test library is the driver.
+    completion: native_fprintd_enroll_and_verify_without_vendor_Android_runtime
+  - id: twrp_package
+    priority: 9
+    work: >-
+      Assemble boot-s9plus.img and root.img.xz into a ZIP32 TWRP installer
+      with a tested custom update-binary. Require external install media,
+      verify all payloads before writes, restrict writes to BOOT and USERDATA,
+      and validate against fake block files in CI.
+    completion: package_ZIP32_and_fake_device_checks_pass; no_phone_write_performed
+  - id: hardware_validation
+    priority: 10
+    work: >-
+      Separate user-approved phone test after reviewing exact package contents,
+      backup/recovery steps and risks. Do not perform or initiate it in this task.
+    completion: user_reports_boot_logs_and_each_subsystem_result
+
+constraints:
+  - Do_not_flash_or_write_to_the_phone_during_this_task
+  - Do_not_run_dd_Heimdall_Odin_or_partition_writers
+  - Do_not_use_sudo_for_project_operations
+  - Do_not_run_local_kernel_or_rootfs_compilation
+  - Do_not_delete_or_rewrite_existing_project_repositories
+  - Do_not_push_or_commit_without_an_explicit_request_for_this_change
+  - Do_not_claim_wifi_bluetooth_or_other_hardware_works_without_phone_evidence
+  - No_Halium_Android_chroot_Termux_or_proot
+
+research_sources:
+  - title: Arch Linux ARM generic AArch64 installation
+    url: https://archlinuxarm.org/platforms/armv8/generic
+    supports: Official_generic_AArch64_rootfs_source
+    confidence: primary
+  - title: Arch Linux ARM Phosh package
+    url: https://archlinuxarm.org/packages/aarch64/phosh
+    supports: Phosh_package_available_for_AArch64
+    confidence: primary
+  - title: Arch Linux ARM Phoc package
+    url: https://archlinuxarm.org/packages/aarch64/phoc
+    supports: Phoc_package_available_for_AArch64
+    confidence: primary
+  - title: Arch Linux ARM Squeekboard package
+    url: https://archlinuxarm.org/packages/aarch64/squeekboard
+    supports: Touch_keyboard_package_available_for_AArch64
+    confidence: primary
+  - title: Mainline Linux Exynos9810 starlte DTS
+    url: https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/exynos/exynos9810-starlte.dts
+    supports: Reusable_related_board_DTS; must_not_assume_S9_plus_identical
+    confidence: primary
+  - title: Mainline Linux source tree
+    url: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
+    supports: Kernel_source_and_revision_pin
+    confidence: primary
+  - title: TWRP official Galaxy S9+ Exynos device page
+    url: https://twrp.me/samsung/samsunggalaxys9plus.html
+    supports: Official_star2lte_codename_and_recovery_support; recovery_image_is_separate_from_StarArch_BOOT_payload
+    confidence: primary
+  - title: Official TWRP star2lte image archive
+    url: https://dl.twrp.me/star2lte/
+    supports: Available_star2lte_recovery_versions_and_pinned_boot_header_template_candidates
+    confidence: primary
+  - title: TWRP custom installer and large-package limitations research
+    url: https://github.com/Scion-Project/scion-installer
+    supports: >-
+      Related Exynos9810 TWRP custom update-binary example, fake-block-device
+      validation, no-Zip64 limit, large-sideload caveat and external-microSD
+      install path. This is installer-design evidence, not StarArch code.
+    confidence: community_implementation_reference_requires_independent_tests
+  - title: Star2lte mainline Linux experimental reference repository
+    url: https://github.com/Ernestos78/galaxy-s9plus-mainline-linux
+    supports: Existing_boot_chain_driver_work_and_CI_artifact_names
+    confidence: project_source_not_independent_hardware_certification
+  - title: Reference install notes and current subsystem limitations
+    url: https://github.com/SheroAbi/galaxy-s9plus-mainline-linux/blob/main/docs/03-installing.md
+    supports: Boot_image_is_uniLoader_wrapped_and_BT_is_not_enabled_in_reference_kernel
+    confidence: project_source
+  - title: Exynos9810 community device/kernel projects
+    url: https://github.com/samsungexynos9810
+    supports: Additional_downstream_device_research_only
+    confidence: community_source_require_audit
+  - title: Reddit device identity discussion
+    url: https://www.reddit.com/r/LineageOS/comments/ukwuot/how_to_know_if_my_s9_is_starlte_or_star2lte/
+    supports: Community_context_for_starlte_vs_star2lte_naming_only
+    confidence: anecdotal_not_driver_evidence
+  - title: Reddit mobile Linux report (Galaxy S9 Exynos, not S9+ proof)
+    url: https://www.reddit.com/r/mobilelinux/comments/1x6luth/samsung_galaxy_s9_exynos_on_nura_postmarketos/
+    supports: Community_lead_for_related_Exynos9810_ports_only
+    confidence: anecdotal_not_star2lte_validation
+  - title: LineageOS star2lte hardware inventory
+    url: https://github.com/LineageOS/lineage_wiki/blob/main/_data/devices/star2lte.yml
+    supports: Models_RAM_and_reported_sensor_inventory_not_mainline_driver_status
+    confidence: device_inventory_secondary_source
+  - title: Samsung Galaxy S9/S9+ official specifications
+    url: https://image-us.samsung.com/SamsungUS/pdfs/s9/HHP-CARRIERAGNOSTIC-GALAXYS9-S9_Plus_DSHT-MAR18T_Final_3-6-18.pdf
+    supports: Product_sensor_battery_and_connectivity_inventory_not_driver_status
+    confidence: manufacturer_primary_source
+  - title: Community Exynos9810 star2lte device tree
+    url: https://github.com/freeza-inc/bm-galaxy-sm9ne-plus-exynos/blob/master/arch/arm64/boot/dts/exynos/exynos9810-star2lte_common.dtsi
+    supports: Board_bus_GPIO_and_sensor_hub_routing_research_lead
+    confidence: downstream_source_requires_audit
+  - title: Scion star2lte device notes and tested status
+    url: https://github.com/Scion-Project/scion-star2lte/blob/main/device.conf
+    supports: >-
+      Partial audio Bluetooth and sensor-hub observations on SM-G965N using
+      HakiOS; not Linux and not direct SM-G965F validation
+    confidence: device_tested_non_linux_related_variant
+  - title: Scion star2lte README and provenance caveat
+    url: https://github.com/Scion-Project/scion-star2lte/blob/main/README.md
+    supports: >-
+      Explains device-tree-derived facts and records that this project's
+      HakiOS code is not a native Linux port; README test-status text may lag
+      the dated device.conf
+    confidence: community_source_caveat
+  - title: Scion star2lte board hardware map
+    url: https://github.com/Scion-Project/scion-star2lte
+    supports: >-
+      Star2 board parts and buses including CS47L93 MAX98512 BCM4361 UART_BT
+      and board memory layout
+    confidence: community_device_tree_research
+  - title: Scion starlte audio bring-up notes
+    url: https://github.com/Scion-Project/scion-starlte/blob/main/AUDIO.md
+    supports: ABOX_UAIF1_and_MAX98512_speaker_bypass_implementation_lead_on_related_S9
+    confidence: device_tested_non_linux_same_soc
+  - title: Scion starlte Bluetooth bring-up notes
+    url: https://github.com/Scion-Project/scion-starlte/blob/main/BLUETOOTH.md
+    supports: BCM4361_UART_BT_H4_pins_enable_line_firmware_sequence_and_baud_rate
+    confidence: device_tested_non_linux_same_soc
+  - title: Mainline Linux Madera MFD support
+    url: https://github.com/torvalds/linux/blob/master/drivers/mfd/Kconfig
+    supports: Mainline_CS47L92_CS47L93_MFD_family_support
+    confidence: primary_kernel_source
+  - title: Google downstream BCM4775x GNSS transport research
+    url: https://github.com/derekross/omamobile/blob/main/device/cheetah/RADIOS-CAMERA-PLAN.md
+    supports: >-
+      Related BCM4775x uses SPI and a patched proprietary service; describes
+      GPL bbd/bcm_gps_spi driver leads but is not star2lte board evidence
+    confidence: adjacent_device_research_requires_audit
+  - title: postmarketOS star2lte initial support report
+    url: https://gitlab.com/postmarketOS/pmaports/-/merge_requests/4102
+    supports: Downstream_Linux_4_9_boot_display_touch_and_WiFi_tested
+    confidence: community_device_report
+  - title: postmarketOS star2lte firmware package
+    url: https://pkgs.postmarketos.org/package/v24.06/postmarketos/aarch64/device-samsung-star2lte-nonfree-firmware
+    supports: Existing_downstream_WiFi_and_Bluetooth_firmware_packaging_lead
+    confidence: community_package_metadata
+  - title: Android star2lte vendor files and firmware list
+    url: https://github.com/Blob-Trees/android_vendor_samsung_star2lte/blob/aosp-12/star2lte-vendor.mk
+    supports: Proprietary_Bluetooth_audio_and_NFC_firmware_file_names_not_redistribution_rights
+    confidence: downstream_vendor_inventory
+  - title: NXP PN553 family schematic reference
+    url: https://fccid.io/m/d712e87507d194f957532f321ca129cd25ca9937afef5742f1ba22f4f6a1f4ab.pdf
+    supports: NFC_PN553_candidate_only_verify_G965F_board_revision_and_firmware
+    confidence: regulatory_schematic_secondary_source
+  - title: Mainline Exynos9810 SoC DTS
+    url: https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/exynos/exynos9810.dtsi
+    supports: Current_upstream_SoC_nodes_and_missing_SD_host_node_in_this_DTS
+    confidence: primary_kernel_source
+  - title: Samsung Exynos9810 service manual listing for SM-G965F
+    url: https://eletronicabr.com/en/files/file/28331-service-manual-samsung-galaxy-s9-plus-sm-g965f-rev-09/
+    supports: CS47L93_and_main_board_hardware_identification
+    confidence: service_document_index_secondary_source
+  - title: Linux fingerprint driver support status
+    url: https://fprint.freedesktop.org/supported-devices.html
+    supports: Check_libfprint_device_support_after_exact_sensor_ID_is_known
+    confidence: upstream_userspace_project
+  - title: Linux kernel mailing list archive
+    url: https://lore.kernel.org/linux-arm-kernel/
+    supports: Mainline_Exynos9810_support_history
+    confidence: primary_kernel_mailing_list_archive
+
+known_evidence:
+  last_observed_actions_run: 47642192182
+  kernel_and_uniloader_job: passed
+  ubuntu_rootfs_job: passed
+  arch_rootfs_built: false
+  stararch_workflow_implemented_or_run: false
+  root_img_xz_built: false
+  arch_compatible_initramfs_built: false
+  bluetooth_enabled_in_reference_kernel: false
+  bluetooth_hardware_verified_for_this_new_OS: false
+  twrp_package_built: false
+  twrp_installer_tested_on_fake_block_devices: false
+  twrp_zip32_size_and_external_storage_path_verified: false
+  phone_flash_performed: false
+  cellular_and_camera_work_started: false
+  broader_driver_research_completed: true
+  non_linux_star2lte_partial_audio_bt_and_sensor_evidence_recorded: true
+  native_linux_audio_bt_gnss_microSD_fingerprint_validated: false
