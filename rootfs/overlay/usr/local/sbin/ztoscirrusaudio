@@ -1,0 +1,29 @@
+#!/bin/sh
+# Load the StarArch audio driver (snd-zrn-abox and what it needs) once the
+# system is up. It is not in modules-load.d because it starts the ABOX DSP and
+# pokes hardware the kernel knows nothing about: if that ever stops the kernel,
+# the phone restarts, and it must not try again on every boot. A mark is left
+# before loading and removed after; while the mark is there, loading is
+# skipped. Remove /var/lib/stararch-audio/loading to try again.
+MARK=/var/lib/stararch-audio/loading
+mkdir -p /var/lib/stararch-audio
+if [ -e "$MARK" ]; then
+	echo "stararch-audio: stale loading mark; clearing it for this boot"
+	rm -f "$MARK"
+fi
+[ -e /proc/asound/ZrnAbox ] && exit 0
+touch "$MARK"; sync
+
+# Prerequisites: the bit-banged I2C bus for the MAX98512 amplifiers.
+modprobe i2c-algo-bit 2>/dev/null || true
+modprobe i2c-gpio 2>/dev/null || true
+modprobe snd 2>/dev/null || true
+modprobe snd-pcm 2>/dev/null || true
+
+modprobe snd-zrn-abox || { echo "stararch-audio: the driver did not load"; rm -f "$MARK"; exit 1; }
+sleep 1
+rm -f "$MARK"; sync
+
+# The driver exposes "Speaker Playback Volume"; keep it at a safe level.
+amixer -c ZrnAbox sset "Speaker Playback Volume" 80% unmute 2>/dev/null || \
+	amixer sset "Speaker Playback Volume" 80% unmute 2>/dev/null || true

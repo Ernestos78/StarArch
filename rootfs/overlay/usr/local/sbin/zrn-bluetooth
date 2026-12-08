@@ -1,0 +1,16 @@
+#!/bin/sh
+# StarArch Bluetooth: zrn-bt.ko powers the BCM4361's Bluetooth side and brings
+# up UART_BT (ttySAC0); btattach then hands the UART to the kernel's Broadcom
+# HCI driver, which loads brcm/BCM.samsung,star2lte.hcd (also installed as
+# BCM4361B2.hcd). Runs for as long as Bluetooth is attached.
+set -e
+modprobe i2c-algo-bit 2>/dev/null || true
+modprobe i2c-gpio 2>/dev/null || true
+modprobe zrn-bt
+
+# samsung_tty numbers the port by probe order; on a fresh boot it is ttySAC0.
+i=0
+until tty=$(basename "$(find /sys/devices/platform/exynos850-uart.0/ -maxdepth 4 -name "ttySAC*" 2>/dev/null | head -1)") && [ "$tty" != . ]; do
+	i=$((i + 1)); [ $i -gt 20 ] && { echo "zrn-bluetooth: no UART"; exit 1; }; sleep 0.25
+done
+exec btattach -B "/dev/$tty" -P bcm -S 115200
