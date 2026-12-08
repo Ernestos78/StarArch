@@ -372,7 +372,10 @@ grep -E '^CONFIG_(CMDLINE|SCSI_UFS_EXYNOS9810|USB_CONFIGFS_NCM|S3C2410_WATCHDOG|
 grep -E '^(# )?CONFIG_(S9P_ACPM|ARM_S9P_CPUFREQ|DRM_PANFROST|DRM_S9P_DECON|CPU_FREQ)[ =]' out/.config || true
 
 echo "=== kernel ==="
-make -j"$(nproc)" O=out Image dtbs > "$B/kernel-build.log" 2>&1 || {
+# Build Image, dtbs, AND vmlinux so vmlinux.symvers is emitted (required
+# for derived module builds to resolve built-in exports like jiffies,
+# rfkill_*, mmc_*, snd_*, hci_*, etc.).
+make -j"$(nproc)" O=out Image dtbs vmlinux > "$B/kernel-build.log" 2>&1 || {
 	grep -nE '\*\*\*|error:|Error [0-9]|undefined reference' "$B/kernel-build.log" | head -40
 	exit 1
 }
