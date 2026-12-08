@@ -86,6 +86,7 @@ seed_symvers "$SND"
 
 echo "=== build sound core ==="
 make -s -j"$(nproc)" -C "$SRC" O="$SND" \
+	KBUILD_EXTRA_SYMBOLS="$KERNEL_SYMVERS" \
 	sound/soundcore.ko sound/core/snd.ko sound/core/snd-timer.ko sound/core/snd-pcm.ko \
 	drivers/i2c/algos/i2c-algo-bit.ko drivers/i2c/busses/i2c-gpio.ko
 
