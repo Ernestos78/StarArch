@@ -263,6 +263,9 @@ done
 for sym in CRYPTO_AES CRYPTO_CMAC CRYPTO_ECDH; do
 	cfg --enable "$sym"
 done
+# MODVERSIONS is required so the main build emits vmlinux.symvers, which the
+# derived module builds (sound/bt/mmc) seed from to resolve built-in exports.
+cfg --enable MODVERSIONS
 # Suspend stage tests are opt-in and do not enter sleep automatically.
 if [ -n "$PMDEBUG" ]; then
 	cfg --enable PM_DEBUG
