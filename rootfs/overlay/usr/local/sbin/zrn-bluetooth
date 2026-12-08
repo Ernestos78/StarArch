@@ -6,6 +6,9 @@
 set -e
 modprobe i2c-algo-bit 2>/dev/null || true
 modprobe i2c-gpio 2>/dev/null || true
+# btattach sets N_HCI + protocol BCM; both must be registered beforehand.
+modprobe hci_uart
+modprobe btbcm
 modprobe zrn-bt
 
 # samsung_tty numbers the port by probe order; on a fresh boot it is ttySAC0.

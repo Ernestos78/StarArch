@@ -232,7 +232,7 @@ for sym in ARCH_ACTIONS ARCH_AIROHA ARCH_SUNXI ARCH_ALPINE ARCH_APPLE ARCH_BCM \
 	NET_SCHED NET_CLS_ACT IP_VS BRIDGE VLAN_8021Q \
 	TYPEC WATCHDOG_NOWAYOUT \
 	USB_G_SERIAL RANDOMIZE_BASE ARM64_VA_BITS_52 ARM64_PA_BITS_52 \
-	PSTORE_PMSG PSTORE_COMPRESS STRICT_DEVMEM SCSI_UFS_CRYPTO; do
+	PSTORE_PMSG PSTORE_COMPRESS STRICT_DEVMEM SCSI_UFS_CRYPTO MMC; do
 	cfg --disable "$sym"
 done
 make -s O=out olddefconfig
@@ -255,6 +255,12 @@ for sym in BLK_DEV_INITRD DRM DRM_EXYNOS_BOOTFB DRM_FBDEV_EMULATION \
 	NETFILTER CGROUPS NAMESPACES FHANDLE AUTOFS_FS SECCOMP INOTIFY_USER SIGNALFD \
 	SECURITY_LANDLOCK \
 	TIMERFD EPOLL UNIX INET IPV6 PACKET TUN ZRAM FUSE_FS; do
+	cfg --enable "$sym"
+done
+# Bluetooth LE pairing looks these algorithms up by name at runtime; the
+# Bluetooth stack itself is a module, so keep every algorithm built in. That
+# also keeps crypto out of the module staging path (no alg-name autoloading).
+for sym in CRYPTO_AES CRYPTO_CMAC CRYPTO_ECDH; do
 	cfg --enable "$sym"
 done
 # Suspend stage tests are opt-in and do not enter sleep automatically.

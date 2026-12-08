@@ -447,6 +447,41 @@
 		#clock-cells = <0>;
 		clock-frequency = <26000000>;
 	};
+
+	/*
+	 * microSD (dwmmc2, FSYS1). Stock runs this controller from an 800 MHz
+	 * CIU clock; sboot has already set the CMU up, and there is no CMU
+	 * driver here, so it is a fixed clock. ciu-div 3 divides that by 4,
+	 * and max-frequency caps the card at 50 MHz. Register layout, pins and
+	 * card detect come from the stock device tree.
+	 */
+	sdmmc_clk: clock-sdmmc {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <800000000>;
+	};
+
+	mmc@11500000 {
+		compatible = "samsung,exynos7-dw-mshc";
+		reg = <0x0 0x11500000 0x2000>;
+		interrupts = <GIC_SPI 249 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&sdmmc_clk>, <&sdmmc_clk>;
+		clock-names = "ciu", "ciu_gate";
+		max-frequency = <50000000>;
+		bus-width = <4>;
+		fifo-depth = <0x40>;
+		cap-sd-highspeed;
+		no-1-8-v;
+		disable-wp;
+		cd-gpios = <&gpa1 5 GPIO_ACTIVE_LOW>;
+		card-detect-delay = <200>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&sd2_clk &sd2_cmd &sd2_bus1 &sd2_bus4 &sd2_cd>;
+		samsung,dw-mshc-ciu-div = <3>;
+		samsung,dw-mshc-sdr-timing = <3 0>;
+		samsung,dw-mshc-ddr-timing = <3 0>;
+		status = "okay";
+	};
 };
 
 &soc {
@@ -996,6 +1031,35 @@
 		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
 		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV3>;
 	};
+
+	/* microSD, stock pin function and drive (4x) on gpf1 */
+	sd2_clk: sd2-clk-pins {
+		samsung,pins = "gpf1-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <4>;
+	};
+
+	sd2_cmd: sd2-cmd-pins {
+		samsung,pins = "gpf1-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <4>;
+	};
+
+	sd2_bus1: sd2-bus1-pins {
+		samsung,pins = "gpf1-2";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <4>;
+	};
+
+	sd2_bus4: sd2-bus4-pins {
+		samsung,pins = "gpf1-3", "gpf1-4", "gpf1-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <4>;
+	};
 };
 
 &pinctrl_alive {
@@ -1036,6 +1100,14 @@
 
 	key_wink: key-wink-pins {
 		samsung,pins = "gpa0-6";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+
+	/* microSD card detect, active low; the switch pulls the line down */
+	sd2_cd: sd2-cd-pins {
+		samsung,pins = "gpa1-5";
 		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
 		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
 		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;

@@ -215,12 +215,12 @@ jobs:
           cp out/stararch-star2lte-boot.dts build/boot-s9plus.dts 2>/dev/null || true
           cp out/stararch-star2lte-boot.cmdline build/boot-s9plus.cmdline 2>/dev/null || true
 
-      - name: Build audio (ABOX + microphone) and Bluetooth modules for this kernel
+      - name: Build audio (ABOX + microphone), Bluetooth and microSD modules for this kernel
         run: |
           bash scripts/build-modules.sh
           cat build/modules/modules-metadata.txt
 
-      - name: Upload stararch-modules artifact (exact kernel; sound + Bluetooth)
+      - name: Upload stararch-modules artifact (exact kernel; sound + Bluetooth + microSD)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: stararch-modules

@@ -8,8 +8,9 @@
 MARK=/var/lib/stararch-audio/loading
 mkdir -p /var/lib/stararch-audio
 if [ -e "$MARK" ]; then
-	echo "stararch-audio: stale loading mark; clearing it for this boot"
-	rm -f "$MARK"
+	echo "stararch-audio: a previous load did not finish; skipping."
+	echo "stararch-audio: remove $MARK and reboot to try again."
+	exit 0
 fi
 [ -e /proc/asound/ZrnAbox ] && exit 0
 touch "$MARK"; sync
@@ -20,7 +21,7 @@ modprobe i2c-gpio 2>/dev/null || true
 modprobe snd 2>/dev/null || true
 modprobe snd-pcm 2>/dev/null || true
 
-modprobe snd-zrn-abox || { echo "stararch-audio: the driver did not load"; rm -f "$MARK"; exit 1; }
+timeout 20 modprobe snd-zrn-abox || { echo "stararch-audio: the driver did not load"; rm -f "$MARK"; exit 1; }
 sleep 1
 rm -f "$MARK"; sync
 
