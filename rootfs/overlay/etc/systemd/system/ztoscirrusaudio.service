@@ -1,0 +1,11 @@
+[Unit]
+Description=StarArch audio: ABOX DSP, MAX98512 speaker amplifiers, microphones
+After=local-fs.target systemd-modules-load.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/ztoscirrusaudio
+
+[Install]
+WantedBy=multi-user.target
