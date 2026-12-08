@@ -132,7 +132,7 @@ export HOME=/root
 
 PACKAGES="
 base systemd networkmanager openssh sudo e2fsprogs kmod
-bluez bluez-utils mesa weston
+bluez bluez-utils mesa weston udisks2
 phosh phoc squeekboard
 pipewire pipewire-pulse pipewire-alsa wireplumber rtkit alsa-utils lsp-plugins-ladspa
 usbutils cloud-guest-utils
@@ -261,6 +261,7 @@ if [ -n "${STARARCH_MODULES_DIR:-}" ]; then
 	depmod -b "$R" "$KREL"
 	[ -s "$R/usr/lib/modules/$KREL/extra/snd-zrn-abox.ko" ] || { echo "ERROR: audio module missing" >&2; exit 1; }
 	[ -s "$R/usr/lib/modules/$KREL/extra/zrn-bt.ko" ] || { echo "ERROR: Bluetooth module missing" >&2; exit 1; }
+	[ -s "$R/usr/lib/modules/$KREL/extra/dw_mmc-exynos.ko" ] || { echo "ERROR: microSD module missing" >&2; exit 1; }
 else
 	echo "WARNING: STARARCH_MODULES_DIR not set: image has no audio/Bluetooth modules" >&2
 	if [ "${STARARCH_REQUIRE_AUDIO_BT:-0}" = 1 ]; then exit 1; fi
@@ -317,14 +318,17 @@ ln -sf /usr/lib/systemd/system/sshd.service "$R/etc/systemd/system/multi-user.ta
 ln -sf /usr/lib/systemd/system/sshdgenkeys.service "$R/etc/systemd/system/multi-user.target.wants/sshdgenkeys.service"
 ln -sf /usr/lib/systemd/system/serial-getty@.service "$R/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service"
 
-# audio + Bluetooth at boot (audio first, then the controller, then BlueZ)
-for u in ztoscirrusaudio.service zrn-bluetooth.service zrn-bluetooth-addr.service; do
+# audio + Bluetooth + microSD at boot (audio first, then the controller, then BlueZ)
+for u in ztoscirrusaudio.service zrn-bluetooth.service zrn-bluetooth-addr.service stararch-sdcard.service; do
 	if [ -f "$R/etc/systemd/system/$u" ]; then
 		ln -sf "/etc/systemd/system/$u" "$R/etc/systemd/system/multi-user.target.wants/$u"
 	fi
 done
 if [ -f "$R/usr/lib/systemd/system/bluetooth.service" ]; then
 	ln -sf /usr/lib/systemd/system/bluetooth.service "$R/etc/systemd/system/multi-user.target.wants/bluetooth.service"
+fi
+if [ -f "$R/usr/lib/systemd/system/udisks2.service" ]; then
+	ln -sf /usr/lib/systemd/system/udisks2.service "$R/etc/systemd/system/multi-user.target.wants/udisks2.service"
 fi
 # PipeWire/WirePlumber for the stararch user at login (SSH or Phosh).
 mkdir -p "$R/etc/systemd/user/default.target.wants" "$R/etc/systemd/user/sockets.target.wants"
@@ -495,9 +499,11 @@ if [ "${STARARCH_REQUIRE_AUDIO_BT:-0}" = 1 ]; then
 	[ -n "${KREL:-}" ] || { echo "missing kernel release for audio/BT checks" >&2; umount "$MNT"; exit 1; }
 	[ -s "$MNT/usr/lib/modules/$KREL/extra/snd-zrn-abox.ko" ] || { echo "no audio module in image" >&2; umount "$MNT"; exit 1; }
 	[ -s "$MNT/usr/lib/modules/$KREL/extra/zrn-bt.ko" ] || { echo "no Bluetooth module in image" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/modules/$KREL/extra/dw_mmc-exynos.ko" ] || { echo "no microSD module in image" >&2; umount "$MNT"; exit 1; }
 	[ -s "$MNT/usr/lib/firmware/calliope_sram.bin" ] || { echo "no calliope DSP firmware in image" >&2; umount "$MNT"; exit 1; }
 	[ -s "$MNT/usr/lib/firmware/brcm/BCM4361B2.hcd" ] || { echo "no Bluetooth firmware in image" >&2; umount "$MNT"; exit 1; }
 	[ -L "$MNT/etc/systemd/system/multi-user.target.wants/ztoscirrusaudio.service" ] || { echo "audio service not enabled" >&2; umount "$MNT"; exit 1; }
+	[ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-sdcard.service" ] || { echo "microSD service not enabled" >&2; umount "$MNT"; exit 1; }
 	[ -L "$MNT/etc/systemd/system/multi-user.target.wants/bluetooth.service" ] || { echo "BlueZ not enabled" >&2; umount "$MNT"; exit 1; }
 	[ -L "$MNT/etc/systemd/user/default.target.wants/pipewire.service" ] || { echo "PipeWire not enabled" >&2; umount "$MNT"; exit 1; }
 fi

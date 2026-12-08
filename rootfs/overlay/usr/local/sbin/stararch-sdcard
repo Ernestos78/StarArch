@@ -1,0 +1,34 @@
+#!/bin/sh
+# Load the microSD controller (dwmmc2) after boot. The controller is kept out
+# of the kernel Image on purpose: if its clock gate is off, probing it can hang
+# the bus. A mark left before the load makes the next boot skip it, so that one
+# bad probe resets the phone once instead of becoming a boot loop. If the log
+# says the probe was skipped, remove the mark and reboot to try again.
+MARK=/var/lib/stararch-sdcard/loading
+mkdir -p /var/lib/stararch-sdcard
+
+[ -d /sys/block/mmcblk0 ] && exit 0
+if [ -e "$MARK" ]; then
+	echo "stararch-sdcard: a previous load did not finish; skipping."
+	echo "stararch-sdcard: remove $MARK and reboot to try again."
+	exit 0
+fi
+
+touch "$MARK"; sync
+modprobe mmc_block 2>/dev/null || true
+timeout 20 modprobe dw_mmc-exynos || {
+	rm -f "$MARK"; sync
+	echo "stararch-sdcard: module failed to load"
+	exit 1
+}
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+	[ -d /sys/block/mmcblk0 ] && break
+	sleep 1
+done
+if [ -d /sys/block/mmcblk0 ]; then
+	rm -f "$MARK"; sync
+	echo "stararch-sdcard: /dev/mmcblk0 is ready"
+else
+	rm -f "$MARK"; sync
+	echo "stararch-sdcard: controller loaded, no card detected"
+fi

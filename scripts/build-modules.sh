@@ -2,11 +2,13 @@
 # Build the StarArch out-of-tree sound + Bluetooth stack against the exact
 # kernel built by scripts/build-kernel.sh, without changing that kernel image.
 #
-# The main Image deliberately has SOUND/SND/BT off (small, and nothing in the
-# boot path needs them). Two derived build trees reuse the main configuration:
+# The main Image deliberately has SOUND/SND/BT/MMC off (small, and nothing in
+# the boot path needs them). Three derived build trees reuse the main
+# configuration:
 #
 #   out-snd  sound core + snd-zrn-abox (ABOX DSP, MAX98512, microphones)
 #   out-bt   Bluetooth core + HCI UART/BCM + zrn-bt (UART_BT, BT_EN, BT_WAKE)
+#   out-mmc  mmc core + dwmmc2 (microSD; loaded after boot on purpose)
 #
 # Only modular options are added, so every built-in stays byte-identical to the
 # flashed kernel and the modules load by vermagic. This is the recipe proven on
@@ -48,6 +50,17 @@ python3 "$ROOT/third_party/bluetooth/patch-btbcm.py" "$SRC"
 
 cfg() { "$SRC/scripts/config" --file "$1" "${@:2}"; }
 
+# Exported symbols of the already-built Image. Without this, every external
+# module build warns that all built-in exports are undefined.
+seed_symvers() {
+	local d=$1
+	if [ -s "$KOUT/vmlinux.symvers" ]; then
+		cp "$KOUT/vmlinux.symvers" "$d/Module.symvers"
+	elif [ -s "$KOUT/Module.symvers" ]; then
+		cp "$KOUT/Module.symvers" "$d/Module.symvers"
+	fi
+}
+
 # --------------------------------------------------------------- sound ------
 SND=$SRC/out-snd
 rm -rf "$SND"
@@ -58,7 +71,7 @@ cfg "$SND/.config" -m SOUND -m SND -m SND_DUMMY -e SND_DRIVERS \
 	-d SND_PCI -d SND_HDA -d SND_SPI -d SND_ARM -d SND_VIRTIO
 make -s -C "$SRC" O="$SND" olddefconfig
 make -s -C "$SRC" O="$SND" modules_prepare
-[ -f "$KOUT/Module.symvers" ] && cp "$KOUT/Module.symvers" "$SND/Module.symvers"
+seed_symvers "$SND"
 
 echo "=== build sound core ==="
 make -s -j"$(nproc)" -C "$SRC" O="$SND" \
@@ -77,28 +90,53 @@ cp "$KOUT/.config" "$BT/.config"
 # here so hci_uart's serdev references resolve to the kernel, not to modules.
 cfg "$BT/.config" -m BT -m BT_HCIUART -e BT_HCIUART_SERDEV -e BT_HCIUART_H4 \
 	-e BT_HCIUART_BCM -m BT_BCM -m BT_RFCOMM -m BT_HIDP -e BT_LE -m RFKILL \
-	-m CRYPTO_ECDH -m CRYPTO_AES -m CRYPTO_CMAC \
+	-d CRYPTO_AES_ARM64_BS -d CRYPTO_CHACHA20 -d CRYPTO_SHA3 -d CRYPTO_SM3 \
+	-d CRYPTO_USER -d CRYPTO_BENCHMARK -d CRYPTO_USER_API_RNG \
 	-e SERIAL_DEV_BUS -e SERIAL_DEV_CTRL_TTYPORT
 make -s -C "$SRC" O="$BT" olddefconfig
 make -s -C "$SRC" O="$BT" modules_prepare
-[ -f "$KOUT/Module.symvers" ] && cp "$KOUT/Module.symvers" "$BT/Module.symvers"
-
-echo "=== build crypto helpers ==="
-make -s -j"$(nproc)" -C "$SRC" O="$BT" \
-	crypto/aes.ko crypto/cmac.ko crypto/ecc.ko crypto/ecdh_generic.ko crypto/kpp.ko
+seed_symvers "$BT"
 
 echo "=== build Bluetooth core ==="
 make -s -j"$(nproc)" -C "$SRC" O="$BT" M="$SRC/net/bluetooth" modules
 
 echo "=== build Bluetooth drivers ==="
+BT_EXTRA=()
+[ -s "$BT/net/bluetooth/Module.symvers" ] && \
+	BT_EXTRA=(KBUILD_EXTRA_SYMBOLS="$BT/net/bluetooth/Module.symvers")
 make -s -j"$(nproc)" -C "$SRC" O="$BT" M="$SRC/drivers/bluetooth" modules \
-	KBUILD_EXTRA_SYMBOLS="$BT/crypto/Module.symvers $BT/net/bluetooth/Module.symvers"
+	"${BT_EXTRA[@]}"
 
 echo "=== build zrn-bt ==="
-make -s -C "$SRC" O="$BT" M="$ROOT/third_party/bluetooth/driver" modules
+make -s -C "$SRC" O="$BT" M="$ROOT/third_party/bluetooth/driver" modules \
+	"${BT_EXTRA[@]}"
 
 echo "=== build rfkill ==="
-make -s -C "$SRC" O="$BT" net/rfkill/rfkill.ko
+make -s -j"$(nproc)" -C "$SRC" O="$BT" M="$SRC/net/rfkill" modules
+
+# ---------------------------------------------------------------- microsd ---
+# The SD slot is dwmmc2. It is built as modules on purpose: the controller's
+# clock gate is left by the bootloader, but if it is ever off a probe would
+# hang the bus. A service loads this after boot (with a mark file), so a bad
+# probe resets the phone once instead of turning it into a boot loop.
+MMC=$SRC/out-mmc
+rm -rf "$MMC"
+mkdir -p "$MMC"
+cp "$KOUT/.config" "$MMC/.config"
+cfg "$MMC/.config" -m MMC -m MMC_BLOCK -m MMC_DW -m MMC_DW_PLTFM -m MMC_DW_EXYNOS
+make -s -C "$SRC" O="$MMC" olddefconfig
+make -s -C "$SRC" O="$MMC" modules_prepare
+seed_symvers "$MMC"
+
+echo "=== build MMC core ==="
+make -s -j"$(nproc)" -C "$SRC" O="$MMC" M="$SRC/drivers/mmc/core" modules
+
+echo "=== build dwmmc2 (Exynos) ==="
+MMC_EXTRA=()
+[ -s "$MMC/drivers/mmc/core/Module.symvers" ] && \
+	MMC_EXTRA=(KBUILD_EXTRA_SYMBOLS="$MMC/drivers/mmc/core/Module.symvers")
+make -s -j"$(nproc)" -C "$SRC" O="$MMC" M="$SRC/drivers/mmc/host" modules \
+	"${MMC_EXTRA[@]}"
 
 # --------------------------------------------------------------- stage ------
 MODREL=$OUT/lib/modules/$REL
@@ -124,11 +162,6 @@ copy_ko "$SND/drivers/i2c/algos/i2c-algo-bit.ko" yes
 copy_ko "$SND/drivers/i2c/busses/i2c-gpio.ko" yes
 copy_ko "$ROOT/third_party/audio/driver/snd-zrn-abox.ko" yes
 
-copy_ko "$BT/crypto/aes.ko" yes
-copy_ko "$BT/crypto/cmac.ko" yes
-copy_ko "$BT/crypto/ecc.ko" yes
-copy_ko "$BT/crypto/ecdh_generic.ko" yes
-copy_ko "$BT/crypto/kpp.ko" yes
 copy_ko "$BT/net/bluetooth/bluetooth.ko" yes
 copy_ko "$BT/net/bluetooth/rfcomm.ko" yes
 copy_ko "$BT/net/bluetooth/hidp.ko" no
@@ -137,6 +170,12 @@ copy_ko "$BT/drivers/bluetooth/hci_uart.ko" yes
 copy_ko "$BT/net/rfkill/rfkill.ko" yes
 copy_ko "$ROOT/third_party/bluetooth/driver/zrn-bt.ko" yes
 copy_ko "$ROOT/third_party/bluetooth/driver/zrn_btgate.ko" no
+
+copy_ko "$MMC/drivers/mmc/core/mmc_core.ko" yes
+copy_ko "$MMC/drivers/mmc/core/mmc_block.ko" yes
+copy_ko "$MMC/drivers/mmc/host/dw_mmc.ko" yes
+copy_ko "$MMC/drivers/mmc/host/dw_mmc-pltfm.ko" yes
+copy_ko "$MMC/drivers/mmc/host/dw_mmc-exynos.ko" yes
 
 # Remove build products accidentally left in the source directory.
 rm -f "$ROOT/third_party/audio/driver/snd-zrn-abox.ko" \
@@ -151,7 +190,7 @@ done
 depmod -b "$OUT" "$REL"
 [ -s "$MODREL/modules.dep" ] || { echo "depmod produced no modules.dep" >&2; exit 1; }
 
-for m in snd-zrn-abox.ko zrn-bt.ko bluetooth.ko hci_uart.ko btbcm.ko snd-pcm.ko; do
+for m in snd-zrn-abox.ko zrn-bt.ko bluetooth.ko hci_uart.ko btbcm.ko snd-pcm.ko dw_mmc-exynos.ko; do
 	[ -s "$MODREL/extra/$m" ] || { echo "missing module $m" >&2; exit 1; }
 done
 vermagic=$(modinfo -F vermagic "$MODREL/extra/snd-zrn-abox.ko" 2>/dev/null | awk '{print $1}')
@@ -164,6 +203,7 @@ vermagic=$(modinfo -F vermagic "$MODREL/extra/snd-zrn-abox.ko" 2>/dev/null | awk
 	echo "module_count=$(find "$MODREL/extra" -name '*.ko' | wc -l)"
 	echo "snd_zrn_abox_sha256=$(sha256sum "$MODREL/extra/snd-zrn-abox.ko" | cut -d' ' -f1)"
 	echo "zrn_bt_sha256=$(sha256sum "$MODREL/extra/zrn-bt.ko" | cut -d' ' -f1)"
+	echo "dw_mmc_exynos_sha256=$(sha256sum "$MODREL/extra/dw_mmc-exynos.ko" | cut -d' ' -f1)"
 	echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 } | tee "$OUT/modules-metadata.txt"
 
