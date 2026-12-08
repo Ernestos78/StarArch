@@ -27,6 +27,9 @@ on:
       - '.github/workflows/stararch-build.yml'
       - 'scripts/**'
       - 'third_party/s9plus/**'
+      - 'third_party/audio/**'
+      - 'third_party/bluetooth/**'
+      - 'rootfs/**'
       - 'kernel/**'
       - 'initramfs/**'
       - 'ci/**'
@@ -46,6 +49,8 @@ jobs:
   # ---------------------------------------------------------------- rootfs ---
   arch_rootfs:
     name: Arch Linux ARM rootfs (STARARCH ext4 + root.img.xz)
+    # The rootfs needs the exact kernel release + modules built by kernel_boot.
+    needs: kernel_boot
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -63,13 +68,19 @@ jobs:
           diff /tmp/expected-sha /tmp/actual-sha || { echo "ERROR: STARARCH.yaml changed"; exit 1; }
           git diff --exit-code -- STARARCH.yaml
 
+      - name: Download stararch-modules (audio + Bluetooth, exact kernel)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: stararch-modules
+          path: build/modules-artifact
+
       - name: Install build dependencies (no bsdtar; libarchive-tools provides it; no Ubuntu rootfs)
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             e2fsprogs xz-utils zstd curl git ca-certificates \
             libarchive-tools uidmap qemu-user-static binfmt-support rsync python3 \
-            zip unzip
+            kmod zip unzip
           sudo systemctl restart systemd-binfmt || true
           sudo update-binfmts --enable qemu-aarch64 || true
           sudo mount --make-rprivate /
@@ -83,8 +94,14 @@ jobs:
           STARARCH_SSH_PUBLIC_KEY: ${{ inputs.ssh_public_key || '' }}
         run: |
           mkdir -p build
+          REL=$(sed -n 's/^kernel_release=//p' build/modules-artifact/modules-metadata.txt | head -n1)
+          [ -n "$REL" ] || { echo "ERROR: modules metadata has no kernel_release"; exit 1; }
+          echo "kernel release for rootfs: $REL"
           sudo -E env PATH="$PATH" STARARCH_BUILD_ID="$STARARCH_BUILD_ID" \
             STARARCH_SSH_PUBLIC_KEY="$STARARCH_SSH_PUBLIC_KEY" \
+            STARARCH_MODULES_DIR="$GITHUB_WORKSPACE/build/modules-artifact" \
+            STARARCH_KERNEL_RELEASE="$REL" \
+            STARARCH_REQUIRE_AUDIO_BT=1 \
             bash scripts/build-rootfs.sh "$GITHUB_WORKSPACE/build/root.img"
           sudo chown -R "$(id -u):$(id -g)" build
 
@@ -141,8 +158,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison flex libssl-dev libelf-dev make git cpio zstd xz-utils curl python3 \
-            ca-certificates zip unzip
-          command -v python3 dtc || true
+            kmod ca-certificates zip unzip
+          command -v python3 dtc depmod modinfo || true
 
       - name: Fetch pinned ARM GNU toolchain (no Ubuntu kernel; own toolchain)
         run: |
@@ -178,10 +195,10 @@ jobs:
             https://dl.twrp.me/star2lte/twrp-3.3.1-0-star2lte.img
           echo '5b5d2290940203316024a94581107ffad17670bb2f596fd27ef483d3d2685994  stock/STAR2LTE-RECOVERY.img' | sha256sum -c -
 
-      - name: Firmware checksums (vendored BCM4361; no download from other repo)
+      - name: Firmware checksums (vendored BCM4361 + ABOX + Bluetooth; no download from other repo)
         run: |
           cat firmware/SHA256SUMS.txt
-          ( cd firmware && sha256sum -c SHA256SUMS.txt )
+          sha256sum -c firmware/SHA256SUMS.txt
           test -s third_party/s9plus/firmware/regulatory.db
           test -s third_party/s9plus/firmware/regulatory.db.p7s
 
@@ -197,6 +214,19 @@ jobs:
           cp out/stararch-star2lte-boot.config build/boot-s9plus.config 2>/dev/null || true
           cp out/stararch-star2lte-boot.dts build/boot-s9plus.dts 2>/dev/null || true
           cp out/stararch-star2lte-boot.cmdline build/boot-s9plus.cmdline 2>/dev/null || true
+
+      - name: Build audio (ABOX + microphone) and Bluetooth modules for this kernel
+        run: |
+          bash scripts/build-modules.sh
+          cat build/modules/modules-metadata.txt
+
+      - name: Upload stararch-modules artifact (exact kernel; sound + Bluetooth)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: stararch-modules
+          if-no-files-found: error
+          compression-level: 0
+          path: build/modules
 
       - name: Verify raw kernel Image ARM64 magic + DTB star2lte
         run: |
@@ -285,8 +315,7 @@ jobs:
       - name: Install packaging tools + shellcheck
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends zip unzip xz-utils sha256sum e2fsprogs shellcheck python3 || \
-          sudo apt-get install -y --no-install-recommends zip unzip xz-utils e2fsprogs shellcheck python3
+          sudo apt-get install -y --no-install-recommends zip unzip xz-utils e2fsprogs shellcheck python3 kmod util-linux
 
       - name: Verify STARARCH.yaml unchanged
         run: echo "$STARARCH_SPEC_SHA256  STARARCH.yaml" | sha256sum -c -
@@ -303,11 +332,18 @@ jobs:
           name: stararch-kernel
           path: build/kernel-artifact
 
+      - name: Download stararch-modules metadata (exact kernel sound + Bluetooth)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: stararch-modules
+          path: build/modules-artifact
+
       - name: Source tests on updater shell + package format
         run: |
           sh -n scripts/stararch-update-binary.sh
           shellcheck -S error -s sh scripts/stararch-update-binary.sh || true   # syntax check; warnings already gated in build
-          bash -n scripts/make-twrp-zip.sh scripts/build-kernel.sh scripts/build-rootfs.sh
+          bash -n scripts/make-twrp-zip.sh scripts/build-kernel.sh scripts/build-rootfs.sh scripts/build-modules.sh
+          python3 -m py_compile third_party/bluetooth/patch-btbcm.py
           bash scripts/test-update-binary.sh
 
       - name: Assemble + verify StarArch-star2lte-TWRP.zip
@@ -342,7 +378,29 @@ jobs:
 
           # no split outputs
           [ "$(find release-assets -maxdepth 1 -name 'StarArch-star2lte-TWRP*' | wc -l)" -ge 2 ]
-          ! ls release-assets/*.z*[0-9][0-9] release-assets/*.part* 2>/dev/null
+          split=$(find release-assets -maxdepth 1 \( -name '*.z[0-9][0-9]' -o -name '*.part*' \) -print -quit)
+          [ -z "$split" ]
+
+          # the packaged rootfs must contain the exact-kernel sound + Bluetooth stack
+          REL=$(sed -n 's/^kernel_release=//p' build/modules-artifact/modules-metadata.txt | head -n1)
+          [ -n "$REL" ]
+          MNT=$(mktemp -d)
+          trap 'sudo umount "$MNT" 2>/dev/null || true; rmdir "$MNT" 2>/dev/null || true' EXIT
+          sudo mount -o ro,loop build/rootfs-artifact/root.img "$MNT"
+          test -s "$MNT/usr/lib/modules/$REL/extra/snd-zrn-abox.ko"
+          test -s "$MNT/usr/lib/modules/$REL/extra/zrn-bt.ko"
+          test -s "$MNT/usr/lib/firmware/calliope_sram.bin"
+          test -s "$MNT/usr/lib/firmware/brcm/BCM4361B2.hcd"
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/ztoscirrusaudio.service"
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/zrn-bluetooth.service"
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/bluetooth.service"
+          test -L "$MNT/etc/systemd/user/default.target.wants/pipewire.service"
+          modinfo -F vermagic "$MNT/usr/lib/modules/$REL/extra/snd-zrn-abox.ko"
+          vm=$(modinfo -F vermagic "$MNT/usr/lib/modules/$REL/extra/snd-zrn-abox.ko" | awk '{print $1}')
+          [ "$vm" = "$REL" ]
+          sudo umount "$MNT"
+          rmdir "$MNT"
+          trap - EXIT
 
       - name: Upload StarArch-star2lte-TWRP.zip + sha256 sidecar (no splitting; no Actions-only fallback)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4

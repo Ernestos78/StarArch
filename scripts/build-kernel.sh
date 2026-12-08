@@ -239,6 +239,7 @@ make -s O=out olddefconfig
 for sym in BLK_DEV_INITRD DRM DRM_EXYNOS_BOOTFB DRM_FBDEV_EMULATION \
 	FRAMEBUFFER_CONSOLE FRAMEBUFFER_CONSOLE_DETECT_PRIMARY SYSFB_SIMPLEFB \
 	ARCH_EXYNOS PINCTRL_EXYNOS KEYBOARD_GPIO INPUT_EVDEV EXYNOS_PMU EXYNOS_PM_DOMAINS \
+	SERIAL_SAMSUNG SERIAL_DEV_BUS SERIAL_DEV_CTRL_TTYPORT \
 	DMA_CMA SCSI BLK_DEV_SD SCSI_UFSHCD SCSI_UFSHCD_PLATFORM SCSI_UFS_EXYNOS9810 \
 	USB_GADGET USB_LIBCOMPOSITE USB_U_SERIAL USB_U_ETHER USB_F_ACM USB_F_NCM USB_F_ECM \
 	USB_F_RNDIS USB_F_MASS_STORAGE USB_CONFIGFS USB_CONFIGFS_SERIAL USB_CONFIGFS_ACM \
@@ -307,11 +308,25 @@ else
 fi
 if [ -n "$WLAN" ]; then
 	# The firmware is this phone's own, out of its VENDOR partition, renamed
-	# the way brcmfmac asks for it; the nvram names itself "STAR1 KR", so it
-	# is the S9's calibration and not the S9+'s.
-	for f in bcmdhd_sta.bin_b2 nvram.txt_r02a_b2 bcmdhd_clm.blob; do
-		[ -s "$ROOT/firmware/$f" ] || { echo "missing firmware/$f" >&2; exit 1; }
-	done
+	# the way brcmfmac asks for it. Prefer firmware/star2lte/ when the S9+
+	# stock files are present (calliope DSP firmware is handled in the
+	# rootfs); otherwise fall back to the S9 files and say so.
+	FWROOT=$ROOT/firmware
+	[ -d "$ROOT/firmware/star2lte" ] && FWROOT=$ROOT/firmware/star2lte
+	WLAN_NVRAM=nvram.txt_r02a_b2
+	if [ -s "$FWROOT/nvram.txt" ]; then
+		WLAN_NVRAM=nvram.txt
+	elif [ -s "$FWROOT/nvram.txt_r02a_b2" ]; then
+		WLAN_NVRAM=nvram.txt_r02a_b2
+	elif [ -s "$ROOT/firmware/nvram.txt" ]; then
+		WLAN_NVRAM=nvram.txt
+	fi
+	[ -s "$FWROOT/bcmdhd_sta.bin_b2" ] || { echo "missing $FWROOT/bcmdhd_sta.bin_b2" >&2; exit 1; }
+	[ -s "$FWROOT/$WLAN_NVRAM" ] || { echo "missing $FWROOT/$WLAN_NVRAM" >&2; exit 1; }
+	[ -s "$FWROOT/bcmdhd_clm.blob" ] || { echo "missing $FWROOT/bcmdhd_clm.blob" >&2; exit 1; }
+	if [ "$FWROOT" = "$ROOT/firmware" ]; then
+		echo "WARNING: using S9 Wi-Fi NVRAM; put S9+ stock files in firmware/star2lte/ for correct calibration" >&2
+	fi
 	cfg --enable PCI
 	cfg --enable PCIE_DW
 	cfg --enable PCIE_DW_HOST
@@ -324,9 +339,9 @@ if [ -n "$WLAN" ]; then
 	cfg --enable BRCMFMAC_PCIE
 	FW=$B/firmware
 	mkdir -p "$FW/brcm"
-	cp "$ROOT/firmware/bcmdhd_sta.bin_b2" "$FW/brcm/brcmfmac4361-pcie.bin"
-	cp "$ROOT/firmware/nvram.txt_r02a_b2" "$FW/brcm/brcmfmac4361-pcie.txt"
-	cp "$ROOT/firmware/bcmdhd_clm.blob" "$FW/brcm/brcmfmac4361-pcie.clm_blob"
+	cp "$FWROOT/bcmdhd_sta.bin_b2" "$FW/brcm/brcmfmac4361-pcie.bin"
+	cp "$FWROOT/$WLAN_NVRAM" "$FW/brcm/brcmfmac4361-pcie.txt"
+	cp "$FWROOT/bcmdhd_clm.blob" "$FW/brcm/brcmfmac4361-pcie.clm_blob"
 	sed -i 's/\r$//' "$FW/brcm/brcmfmac4361-pcie.txt"
 	cp "$PORT/firmware/regulatory.db" "$PORT/firmware/regulatory.db.p7s" "$FW/"
 	cfg --set-str EXTRA_FIRMWARE_DIR "$FW"

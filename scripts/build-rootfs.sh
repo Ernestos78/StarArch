@@ -107,6 +107,12 @@ mount -t proc proc "$R/proc"
 mount -t sysfs sysfs "$R/sys"
 mount --bind /dev "$R/dev"
 mount -t tmpfs tmpfs "$R/run"
+# The ALARM tarball's /etc/resolv.conf is normally a symlink into /run (which
+# is now a fresh tmpfs), so DNS inside the chroot would be dead. Copy the
+# runner's working resolver instead.
+rm -f "$R/etc/resolv.conf"
+cp -L /etc/resolv.conf "$R/etc/resolv.conf"
+[ -s "$R/etc/resolv.conf" ] || { echo "ERROR: empty resolv.conf in chroot" >&2; exit 1; }
 
 cleanup() {
 	set +e
@@ -125,9 +131,10 @@ export LC_ALL=C
 export HOME=/root
 
 PACKAGES="
-base systemd networkmanager openssh sudo e2fsprogs
+base systemd networkmanager openssh sudo e2fsprogs kmod
 bluez bluez-utils mesa weston
 phosh phoc squeekboard
+pipewire pipewire-pulse pipewire-alsa wireplumber rtkit alsa-utils lsp-plugins-ladspa
 usbutils cloud-guest-utils
 seatd greetd
 "
@@ -145,6 +152,13 @@ for p in $PACKAGES; do
 done
 
 pacman -S --noconfirm --needed $PACKAGES
+
+echo "=== BlueZ: power the controller on boot ==="
+if [ -f /etc/bluetooth/main.conf ]; then
+	sed -i 's/^#\?AutoEnable *=.*/AutoEnable = true/' /etc/bluetooth/main.conf
+	grep -qi '^AutoEnable *= *true' /etc/bluetooth/main.conf || \
+		printf '\n[Policy]\nAutoEnable = true\n' >> /etc/bluetooth/main.conf
+fi
 
 echo "=== remove distribution kernel + headers; StarArch uses its own boot ==="
 for k in linux-aarch64 linux-aarch64-headers linux-aarch64-z16 linux; do
@@ -199,6 +213,59 @@ PROV
 chmod +x "$R/tmp/stararch-provision.sh"
 chroot "$R" /tmp/stararch-provision.sh
 
+echo "=== StarArch hardware overlay: audio + Bluetooth + PipeWire ==="
+if [ -d "$ROOT/rootfs/overlay" ]; then
+	cp -a "$ROOT/rootfs/overlay/." "$R/"
+fi
+chmod 755 "$R/usr/local/sbin/"* 2>/dev/null || true
+mkdir -p "$R/etc/stararch"
+chroot "$R" usermod -aG audio,bluetooth stararch 2>/dev/null || true
+
+echo "=== firmware: calliope DSP, BCM4361 Bluetooth, Wi-Fi backup ==="
+mkdir -p "$R/usr/lib/firmware/brcm"
+for f in "$ROOT"/firmware/calliope_*.bin; do
+	[ -s "$f" ] && install -m644 "$f" "$R/usr/lib/firmware/"
+done
+# S9+ stock DSP firmware, when the user has extracted it from VENDOR.img,
+# goes in firmware/star2lte/ and overrides the S9 base files above.
+if [ -d "$ROOT/firmware/star2lte" ]; then
+	for f in "$ROOT"/firmware/star2lte/calliope_*.bin; do
+		[ -s "$f" ] && install -m644 "$f" "$R/usr/lib/firmware/"
+	done
+fi
+if [ -s "$ROOT/firmware/bcm4361B2_semco.hcd" ]; then
+	install -m644 "$ROOT/firmware/bcm4361B2_semco.hcd" \
+		"$R/usr/lib/firmware/brcm/BCM4361B2.hcd"
+	install -m644 "$ROOT/firmware/bcm4361B2_semco.hcd" \
+		"$R/usr/lib/firmware/brcm/BCM.samsung,star2lte.hcd"
+	install -m644 "$ROOT/firmware/bcm4361B2_semco.hcd" \
+		"$R/usr/lib/firmware/brcm/BCM.samsung,starlte.hcd"
+fi
+for pair in bcmdhd_sta.bin_b2:brcmfmac4361-pcie.bin \
+	nvram.txt_r02a_b2:brcmfmac4361-pcie.txt bcmdhd_clm.blob:brcmfmac4361-pcie.clm_blob; do
+	src=${pair%%:*}; dst=${pair#*:}
+	[ -s "$ROOT/firmware/$src" ] && install -m644 "$ROOT/firmware/$src" "$R/usr/lib/firmware/brcm/$dst"
+done
+
+echo "=== kernel modules for this exact kernel ==="
+KREL="${STARARCH_KERNEL_RELEASE:-}"
+if [ -n "${STARARCH_MODULES_DIR:-}" ]; then
+	if [ -z "$KREL" ] && [ -s "$STARARCH_MODULES_DIR/modules-metadata.txt" ]; then
+		KREL=$(sed -n 's/^kernel_release=//p' "$STARARCH_MODULES_DIR/modules-metadata.txt" | head -n1)
+	fi
+	[ -n "$KREL" ] || { echo "ERROR: kernel release unknown" >&2; exit 1; }
+	SRC_MOD="$STARARCH_MODULES_DIR/lib/modules/$KREL"
+	[ -d "$SRC_MOD" ] || { echo "ERROR: modules for $KREL missing in $STARARCH_MODULES_DIR" >&2; exit 1; }
+	mkdir -p "$R/usr/lib/modules/$KREL"
+	cp -a "$SRC_MOD/." "$R/usr/lib/modules/$KREL/"
+	depmod -b "$R" "$KREL"
+	[ -s "$R/usr/lib/modules/$KREL/extra/snd-zrn-abox.ko" ] || { echo "ERROR: audio module missing" >&2; exit 1; }
+	[ -s "$R/usr/lib/modules/$KREL/extra/zrn-bt.ko" ] || { echo "ERROR: Bluetooth module missing" >&2; exit 1; }
+else
+	echo "WARNING: STARARCH_MODULES_DIR not set: image has no audio/Bluetooth modules" >&2
+	if [ "${STARARCH_REQUIRE_AUDIO_BT:-0}" = 1 ]; then exit 1; fi
+fi
+
 echo "=== StarArch identity ==="
 cp -a "$R/etc/os-release" "$R/etc/os-release.alarm.bak" 2>/dev/null || true
 cat > "$R/etc/os-release" <<OS
@@ -249,6 +316,28 @@ ln -sf /usr/lib/systemd/system/NetworkManager.service "$R/etc/systemd/system/mul
 ln -sf /usr/lib/systemd/system/sshd.service "$R/etc/systemd/system/multi-user.target.wants/sshd.service"
 ln -sf /usr/lib/systemd/system/sshdgenkeys.service "$R/etc/systemd/system/multi-user.target.wants/sshdgenkeys.service"
 ln -sf /usr/lib/systemd/system/serial-getty@.service "$R/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service"
+
+# audio + Bluetooth at boot (audio first, then the controller, then BlueZ)
+for u in ztoscirrusaudio.service zrn-bluetooth.service zrn-bluetooth-addr.service; do
+	if [ -f "$R/etc/systemd/system/$u" ]; then
+		ln -sf "/etc/systemd/system/$u" "$R/etc/systemd/system/multi-user.target.wants/$u"
+	fi
+done
+if [ -f "$R/usr/lib/systemd/system/bluetooth.service" ]; then
+	ln -sf /usr/lib/systemd/system/bluetooth.service "$R/etc/systemd/system/multi-user.target.wants/bluetooth.service"
+fi
+# PipeWire/WirePlumber for the stararch user at login (SSH or Phosh).
+mkdir -p "$R/etc/systemd/user/default.target.wants" "$R/etc/systemd/user/sockets.target.wants"
+for u in pipewire.service pipewire-pulse.service wireplumber.service; do
+	if [ -f "$R/usr/lib/systemd/user/$u" ]; then
+		ln -sf "/usr/lib/systemd/user/$u" "$R/etc/systemd/user/default.target.wants/$u"
+	fi
+done
+for u in pipewire.socket pipewire-pulse.socket; do
+	if [ -f "$R/usr/lib/systemd/user/$u" ]; then
+		ln -sf "/usr/lib/systemd/user/$u" "$R/etc/systemd/user/sockets.target.wants/$u"
+	fi
+done
 
 for t in sleep suspend hibernate hybrid-sleep suspend-then-hibernate; do
 	ln -sf /dev/null "$R/etc/systemd/system/$t.target"
@@ -402,6 +491,16 @@ mount -o ro,norecovery,loop "$OUT_IMG" "$MNT" 2>/dev/null || mount -o ro,loop "$
 [ -s "$MNT/etc/os-release" ] || { echo "missing os-release" >&2; umount "$MNT"; exit 1; }
 grep -q '^ID=stararch' "$MNT/etc/os-release" || { echo "os-release ID not stararch" >&2; umount "$MNT"; exit 1; }
 [ -x "$MNT/usr/lib/systemd/systemd" ] || [ -x "$MNT/sbin/init" ] || true
+if [ "${STARARCH_REQUIRE_AUDIO_BT:-0}" = 1 ]; then
+	[ -n "${KREL:-}" ] || { echo "missing kernel release for audio/BT checks" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/modules/$KREL/extra/snd-zrn-abox.ko" ] || { echo "no audio module in image" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/modules/$KREL/extra/zrn-bt.ko" ] || { echo "no Bluetooth module in image" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/firmware/calliope_sram.bin" ] || { echo "no calliope DSP firmware in image" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/firmware/brcm/BCM4361B2.hcd" ] || { echo "no Bluetooth firmware in image" >&2; umount "$MNT"; exit 1; }
+	[ -L "$MNT/etc/systemd/system/multi-user.target.wants/ztoscirrusaudio.service" ] || { echo "audio service not enabled" >&2; umount "$MNT"; exit 1; }
+	[ -L "$MNT/etc/systemd/system/multi-user.target.wants/bluetooth.service" ] || { echo "BlueZ not enabled" >&2; umount "$MNT"; exit 1; }
+	[ -L "$MNT/etc/systemd/user/default.target.wants/pipewire.service" ] || { echo "PipeWire not enabled" >&2; umount "$MNT"; exit 1; }
+fi
 umount "$MNT"; rmdir "$MNT"
 
 # record hashes + sizes

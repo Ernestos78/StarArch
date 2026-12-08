@@ -1,11 +1,13 @@
-# Firmware blobs for star2lte BCM4361 Wi-Fi
+# Firmware blobs for star2lte
 
-These three files are **device firmware**, not GPL kernel source. They are read
-at *build time* and embedded into the kernel image; they are not shipped as OS
-packages and are not licensed under GPL. Provenance and checksums are recorded;
-StarArch does not claim relicensing.
+These files are **device firmware**, not GPL kernel source. They are read at
+build time and either embedded into the kernel image (Wi-Fi) or installed into
+the root filesystem (ABOX DSP + Bluetooth). Provenance and checksums are
+recorded; StarArch does not claim relicensing.
 
 ## Provenance
+
+### Wi-Fi (BCM4361, embedded into the kernel Image)
 
 - `bcmdhd_sta.bin_b2`, `nvram.txt_r02a_b2`, `bcmdhd_clm.blob`
 - **Source:** Samsung SM-G965F (Galaxy S9+ star2lte) stock/vendor firmware for
@@ -23,11 +25,33 @@ StarArch does not claim relicensing.
   `WLAN=1` + `firmware/` if that has not been reviewed.
 - Checksums: `SHA256SUMS.txt`.
 
-Build renames at kernel build time:
-```
-bcmdhd_sta.bin_b2   -> brcmfmac4361-pcie.bin
-nvram.txt_r02a_b2   -> brcmfmac4361-pcie.txt
-bcmdhd_clm.blob     -> brcmfmac4361-pcie.clm_blob
-```
+### Audio DSP (ABOX / calliope, installed in the rootfs)
+
+- `calliope_sram.bin`, `calliope_iva.bin`, `calliope_dram.bin`
+- **Source:** the local ztOS star2lte `firmware/` directory (Samsung Exynos 9810
+  ABOX DSP firmware). They are loaded by `snd-zrn-abox.ko` with
+  `request_firmware()` into `/lib/firmware`.
+- The ztOS tree flags these as the **S9/base** files. If the S9+ stock
+  `VENDOR.img` is available, extract its `calliope_*.bin` into
+  `firmware/star2lte/`; `scripts/build-rootfs.sh` prefers those and falls back
+  to the base files here. Sound may work with the base files, but this must be
+  verified on hardware.
+
+### Bluetooth patchram (BCM4361, installed in the rootfs)
+
+- `bcm4361B2_semco.hcd`
+- **Source:** `third_party/s9plus/firmware/bcm4361B2_semco.hcd` from the local
+  ztOS star2lte tree. Installed as
+  `/usr/lib/firmware/brcm/BCM4361B2.hcd` and as the device-tree fallback names
+  `BCM.samsung,star2lte.hcd` / `BCM.samsung,starlte.hcd`.
+
 `regulatory.db` + `.p7s` come from vendored `third_party/s9plus/firmware/`
 (wireless-regdb, ISC).
+
+## Wi-Fi rename at kernel build time
+
+```
+bcmdhd_sta.bin_b2   -> brcm/brcmfmac4361-pcie.bin
+nvram.txt_r02a_b2   -> brcm/brcmfmac4361-pcie.txt
+bcmdhd_clm.blob     -> brcm/brcmfmac4361-pcie.clm_blob
+```
