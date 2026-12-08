@@ -37,11 +37,22 @@ command -v depmod >/dev/null 2>&1 || { echo "depmod not found (install kmod)" >&
 
 export PATH="$TC:$PATH"
 export LC_ALL=C ARCH=arm64 CROSS_COMPILE=aarch64-none-linux-gnu-
-export KBUILD_MODPOST_WARN=1
 
 REL=$(make -s -C "$SRC" O="$KOUT" kernelrelease)
 [ -n "$REL" ] || { echo "empty kernel release" >&2; exit 1; }
 echo "kernel release: $REL"
+
+# Reuse the exact built-in symbol CRCs and relocatable kernel object from the
+# main Image. MODPOST must see both when each feature is rebuilt as a module.
+if [ -s "$KOUT/vmlinux.symvers" ]; then
+	KERNEL_SYMVERS=$KOUT/vmlinux.symvers
+elif [ -s "$KOUT/Module.symvers" ]; then
+	KERNEL_SYMVERS=$KOUT/Module.symvers
+else
+	echo "missing kernel symbol versions in $KOUT (build vmlinux with CONFIG_MODVERSIONS=y)" >&2
+	exit 1
+fi
+[ -s "$KOUT/vmlinux.o" ] || { echo "missing $KOUT/vmlinux.o; build the main vmlinux first" >&2; exit 1; }
 
 # The Bluetooth firmware quirk and 3 Mbaud speed are set from the star2lte
 # compatible string. The kernel Image was already built; these drivers are
@@ -54,11 +65,12 @@ cfg() { "$SRC/scripts/config" --file "$1" "${@:2}"; }
 # module build warns that all built-in exports are undefined.
 seed_symvers() {
 	local d=$1
-	if [ -s "$KOUT/vmlinux.symvers" ]; then
-		cp "$KOUT/vmlinux.symvers" "$d/Module.symvers"
-	elif [ -s "$KOUT/Module.symvers" ]; then
-		cp "$KOUT/Module.symvers" "$d/Module.symvers"
-	fi
+	mkdir -p "$d"
+	cp "$KERNEL_SYMVERS" "$d/Module.symvers"
+	# MODPOST checks the feature output tree for the built-in kernel object.
+	# These trees only turn disabled features into modules, leaving built-ins
+	# identical to the main Image, so share its vmlinux.o without copying it.
+	[ -e "$d/vmlinux.o" ] || ln -s "$KOUT/vmlinux.o" "$d/vmlinux.o"
 }
 
 # --------------------------------------------------------------- sound ------
@@ -79,7 +91,8 @@ make -s -j"$(nproc)" -C "$SRC" O="$SND" \
 	drivers/i2c/algos/i2c-algo-bit.ko drivers/i2c/busses/i2c-gpio.ko
 
 echo "=== build snd-zrn-abox ==="
-make -s -C "$SRC" O="$SND" M="$ROOT/third_party/audio/driver" modules
+make -s -C "$SRC" O="$SND" M="$ROOT/third_party/audio/driver" \
+	KBUILD_EXTRA_SYMBOLS="$SND/Module.symvers $KERNEL_SYMVERS" modules
 
 # ------------------------------------------------------------ bluetooth -----
 BT=$SRC/out-bt
@@ -97,28 +110,38 @@ make -s -C "$SRC" O="$BT" olddefconfig
 make -s -C "$SRC" O="$BT" modules_prepare
 seed_symvers "$BT"
 
-echo "=== build Bluetooth core ==="
-make -s -j"$(nproc)" -C "$SRC" O="$BT" M="$SRC/net/bluetooth" modules
+# RFKILL is a module in this feature tree and Bluetooth imports its symbols.
+RFKILL=$BT/net/rfkill
+mkdir -p "$RFKILL"
+seed_symvers "$RFKILL"
+echo "=== build rfkill ==="
+make -s -j"$(nproc)" -C "$SRC" O="$BT" M="$SRC/net/rfkill" MO="$RFKILL" \
+	KBUILD_EXTRA_SYMBOLS="$KERNEL_SYMVERS" modules
 
+# For in-tree sources, M selects source and MO selects the separate output
+# tree. Without MO, Kbuild writes .ko files beside the sources, not under out-bt.
+BT_CORE=$BT/net/bluetooth
+mkdir -p "$BT_CORE"
+seed_symvers "$BT_CORE"
+echo "=== build Bluetooth core ==="
+make -s -j"$(nproc)" -C "$SRC" O="$BT" M="$SRC/net/bluetooth" MO="$BT_CORE" \
+	KBUILD_EXTRA_SYMBOLS="$RFKILL/Module.symvers" modules
+
+BT_DRIVERS=$BT/drivers/bluetooth
+mkdir -p "$BT_DRIVERS"
+seed_symvers "$BT_DRIVERS"
+BT_EXTRA="$BT_CORE/Module.symvers $RFKILL/Module.symvers"
 echo "=== build Bluetooth drivers ==="
-BT_EXTRA=()
-[ -s "$BT/net/bluetooth/Module.symvers" ] && \
-	BT_EXTRA=(KBUILD_EXTRA_SYMBOLS="$BT/net/bluetooth/Module.symvers")
-make -s -j"$(nproc)" -C "$SRC" O="$BT" M="$SRC/drivers/bluetooth" modules \
-	"${BT_EXTRA[@]}"
+make -s -j"$(nproc)" -C "$SRC" O="$BT" M="$SRC/drivers/bluetooth" MO="$BT_DRIVERS" \
+	KBUILD_EXTRA_SYMBOLS="$BT_EXTRA" modules
 
 echo "=== build zrn-bt ==="
 make -s -C "$SRC" O="$BT" M="$ROOT/third_party/bluetooth/driver" modules \
-	"${BT_EXTRA[@]}"
-
-echo "=== build rfkill ==="
-make -s -j"$(nproc)" -C "$SRC" O="$BT" M="$SRC/net/rfkill" modules
+	KBUILD_EXTRA_SYMBOLS="$BT_EXTRA $BT_DRIVERS/Module.symvers $KERNEL_SYMVERS"
 
 # ---------------------------------------------------------------- microsd ---
-# The SD slot is dwmmc2. It is built as modules on purpose: the controller's
-# clock gate is left by the bootloader, but if it is ever off a probe would
-# hang the bus. A service loads this after boot (with a mark file), so a bad
-# probe resets the phone once instead of turning it into a boot loop.
+# Keep the controller modular so its probe happens only after the safe-boot
+# marker service has armed recovery fallback.
 MMC=$SRC/out-mmc
 rm -rf "$MMC"
 mkdir -p "$MMC"
@@ -128,15 +151,20 @@ make -s -C "$SRC" O="$MMC" olddefconfig
 make -s -C "$SRC" O="$MMC" modules_prepare
 seed_symvers "$MMC"
 
+MMC_CORE=$MMC/drivers/mmc/core
+mkdir -p "$MMC_CORE"
+seed_symvers "$MMC_CORE"
 echo "=== build MMC core ==="
-make -s -j"$(nproc)" -C "$SRC" O="$MMC" M="$SRC/drivers/mmc/core" modules
+make -s -j"$(nproc)" -C "$SRC" O="$MMC" M="$SRC/drivers/mmc/core" MO="$MMC_CORE" \
+	KBUILD_EXTRA_SYMBOLS="$KERNEL_SYMVERS" modules
 
+MMC_HOST=$MMC/drivers/mmc/host
+mkdir -p "$MMC_HOST"
+seed_symvers "$MMC_HOST"
+MMC_EXTRA="$MMC_CORE/Module.symvers"
 echo "=== build dwmmc2 (Exynos) ==="
-MMC_EXTRA=()
-[ -s "$MMC/drivers/mmc/core/Module.symvers" ] && \
-	MMC_EXTRA=(KBUILD_EXTRA_SYMBOLS="$MMC/drivers/mmc/core/Module.symvers")
-make -s -j"$(nproc)" -C "$SRC" O="$MMC" M="$SRC/drivers/mmc/host" modules \
-	"${MMC_EXTRA[@]}"
+make -s -j"$(nproc)" -C "$SRC" O="$MMC" M="$SRC/drivers/mmc/host" MO="$MMC_HOST" \
+	KBUILD_EXTRA_SYMBOLS="$MMC_EXTRA $KERNEL_SYMVERS" modules
 
 # --------------------------------------------------------------- stage ------
 MODREL=$OUT/lib/modules/$REL
