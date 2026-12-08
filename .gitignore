@@ -1,9 +1,9 @@
-# build outputs
-build/
-out/
-release-assets/
-stock/
-dist/
+# build outputs (anchored: vendored trees have their own build/ and local/)
+/build/
+/out/
+/release-assets/
+/stock/
+/dist/
 *.img
 *.img.xz
 *.img.gz
@@ -14,5 +14,5 @@ __pycache__/
 *.pyc
 
 # local only
-notes/
-local/
+/notes/
+/local/
