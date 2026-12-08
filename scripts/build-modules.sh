@@ -67,10 +67,9 @@ seed_symvers() {
 	local d=$1
 	mkdir -p "$d"
 	cp "$KERNEL_SYMVERS" "$d/Module.symvers"
-	# MODPOST checks the feature output tree for the built-in kernel object.
-	# These trees only turn disabled features into modules, leaving built-ins
-	# identical to the main Image, so share its vmlinux.o without copying it.
-	[ -e "$d/vmlinux.o" ] || ln -s "$KOUT/vmlinux.o" "$d/vmlinux.o"
+	# Keep vmlinux.o out of the derived tree. A lone link makes Kbuild treat
+	# that tree as a partially linked kernel and request missing vmlinux.a.
+	# Module.symvers supplies the exact built-in export CRCs for MODPOST.
 }
 
 # --------------------------------------------------------------- sound ------
