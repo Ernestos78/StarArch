@@ -97,6 +97,10 @@ cp -a "$PCONF" "$PCONF.stararch-backup"
 grep -q '^DisableSandbox' "$PCONF" ||
 	sed -i '/^\[options\]/a DisableSandbox' "$PCONF"
 grep -q '^DisableSandbox' "$PCONF" || { echo "cannot set DisableSandbox" >&2; exit 1; }
+# CheckSpace maps the cache dir to a mount point through /proc/mounts, which has no
+# entry for "/" inside a plain chroot ("could not determine cachedir mount point").
+# The build host has the space; keep the check for the shipped pacman.conf only.
+sed -i 's/^CheckSpace/#CheckSpace/' "$PCONF"
 if grep -Eq '^#?DownloadUser' "$PCONF"; then
 	sed -i 's/^#*DownloadUser.*/DownloadUser = root/' "$PCONF"
 else
