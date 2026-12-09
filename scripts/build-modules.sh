@@ -84,11 +84,31 @@ make -s -C "$SRC" O="$SND" olddefconfig
 make -s -C "$SRC" O="$SND" modules_prepare
 seed_symvers "$SND"
 
+# In-tree .ko targets (make O=... path/x.ko) run MODPOST in whole-kernel mode,
+# which needs vmlinux.o; a derived tree has none, so every kernel export shows
+# up as undefined. Build them as M= trees with a separate MO output instead, like
+# the Bluetooth and MMC trees below: those resolve against the seeded
+# Module.symvers and need no vmlinux.o.
+SND_CORE=$SND/sound
+mkdir -p "$SND_CORE"
+seed_symvers "$SND_CORE"
 echo "=== build sound core ==="
-make -s -j"$(nproc)" -C "$SRC" O="$SND" \
-	KBUILD_EXTRA_SYMBOLS="$KERNEL_SYMVERS" \
-	sound/soundcore.ko sound/core/snd.ko sound/core/snd-timer.ko sound/core/snd-pcm.ko \
-	drivers/i2c/algos/i2c-algo-bit.ko drivers/i2c/busses/i2c-gpio.ko
+make -s -j"$(nproc)" -C "$SRC" O="$SND" M="$SRC/sound" MO="$SND_CORE" \
+	KBUILD_EXTRA_SYMBOLS="$KERNEL_SYMVERS" modules
+
+SND_ALGOS=$SND/drivers/i2c/algos
+mkdir -p "$SND_ALGOS"
+seed_symvers "$SND_ALGOS"
+echo "=== build i2c-algo-bit ==="
+make -s -j"$(nproc)" -C "$SRC" O="$SND" M="$SRC/drivers/i2c/algos" MO="$SND_ALGOS" \
+	KBUILD_EXTRA_SYMBOLS="$KERNEL_SYMVERS" modules
+
+SND_BUSSES=$SND/drivers/i2c/busses
+mkdir -p "$SND_BUSSES"
+seed_symvers "$SND_BUSSES"
+echo "=== build i2c-gpio ==="
+make -s -j"$(nproc)" -C "$SRC" O="$SND" M="$SRC/drivers/i2c/busses" MO="$SND_BUSSES" \
+	KBUILD_EXTRA_SYMBOLS="$SND_ALGOS/Module.symvers" modules
 
 echo "=== build snd-zrn-abox ==="
 make -s -C "$SRC" O="$SND" M="$ROOT/third_party/audio/driver" \
