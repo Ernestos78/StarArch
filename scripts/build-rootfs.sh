@@ -220,7 +220,7 @@ chroot "$R" /tmp/stararch-provision.sh
 # Console/sudo password for stararch. SSH stays key-only (PasswordAuthentication no),
 # so this only works on the USB serial console and for sudo. Override with the
 # STARARCH_PASSWORD environment variable; set it empty to keep the account locked.
-STARARCH_PASSWORD="${STARARCH_PASSWORD-1235}"
+STARARCH_PASSWORD="${STARARCH_PASSWORD-1234}"
 if [ -n "$STARARCH_PASSWORD" ]; then
 	printf 'stararch:%s\n' "$STARARCH_PASSWORD" | chroot "$R" chpasswd
 fi
