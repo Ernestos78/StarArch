@@ -195,8 +195,14 @@ mkdir -p "$MODREL/extra"
 
 copy_ko() {
 	# $1: source .ko, $2: required? (yes/no)
-	if [ -s "$1" ]; then
-		cp "$1" "$MODREL/extra/"
+	local src=$1
+	if [ ! -s "$src" ]; then
+		# Some modules live in a subdirectory of their tree (rfcomm.ko and
+		# hidp.ko sit in net/bluetooth/rfcomm/ and hidp/): find them by name.
+		src=$(find "$SND" "$BT" "$MMC" -name "$(basename "$1")" -size +0 -print -quit 2>/dev/null || true)
+	fi
+	if [ -n "$src" ] && [ -s "$src" ]; then
+		cp "$src" "$MODREL/extra/"
 	else
 		[ "$2" = no ] && return 0
 		echo "missing module: $1" >&2
