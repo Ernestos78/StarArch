@@ -88,20 +88,22 @@ seed_symvers "$SND"
 # which needs vmlinux.o; a derived tree has none, so every kernel export shows
 # up as undefined. Build them as M= trees with a separate MO output instead, like
 # the Bluetooth and MMC trees below: those resolve against the seeded
-# Module.symvers and need no vmlinux.o.
+# Module.symvers and need no vmlinux.o. Do not also pass the kernel symvers in
+# KBUILD_EXTRA_SYMBOLS: modpost already reads the seeded one and reports every
+# built-in export as "exported twice".
 SND_CORE=$SND/sound
 mkdir -p "$SND_CORE"
 seed_symvers "$SND_CORE"
 echo "=== build sound core ==="
 make -s -j"$(nproc)" -C "$SRC" O="$SND" M="$SRC/sound" MO="$SND_CORE" \
-	KBUILD_EXTRA_SYMBOLS="$KERNEL_SYMVERS" modules
+	modules
 
 SND_ALGOS=$SND/drivers/i2c/algos
 mkdir -p "$SND_ALGOS"
 seed_symvers "$SND_ALGOS"
 echo "=== build i2c-algo-bit ==="
 make -s -j"$(nproc)" -C "$SRC" O="$SND" M="$SRC/drivers/i2c/algos" MO="$SND_ALGOS" \
-	KBUILD_EXTRA_SYMBOLS="$KERNEL_SYMVERS" modules
+	modules
 
 SND_BUSSES=$SND/drivers/i2c/busses
 mkdir -p "$SND_BUSSES"
@@ -112,7 +114,7 @@ make -s -j"$(nproc)" -C "$SRC" O="$SND" M="$SRC/drivers/i2c/busses" MO="$SND_BUS
 
 echo "=== build snd-zrn-abox ==="
 make -s -C "$SRC" O="$SND" M="$ROOT/third_party/audio/driver" \
-	KBUILD_EXTRA_SYMBOLS="$SND/Module.symvers $KERNEL_SYMVERS" modules
+	KBUILD_EXTRA_SYMBOLS="$SND_CORE/Module.symvers $SND_ALGOS/Module.symvers" modules
 
 # ------------------------------------------------------------ bluetooth -----
 BT=$SRC/out-bt
@@ -136,7 +138,7 @@ mkdir -p "$RFKILL"
 seed_symvers "$RFKILL"
 echo "=== build rfkill ==="
 make -s -j"$(nproc)" -C "$SRC" O="$BT" M="$SRC/net/rfkill" MO="$RFKILL" \
-	KBUILD_EXTRA_SYMBOLS="$KERNEL_SYMVERS" modules
+	modules
 
 # For in-tree sources, M selects source and MO selects the separate output
 # tree. Without MO, Kbuild writes .ko files beside the sources, not under out-bt.
@@ -157,7 +159,7 @@ make -s -j"$(nproc)" -C "$SRC" O="$BT" M="$SRC/drivers/bluetooth" MO="$BT_DRIVER
 
 echo "=== build zrn-bt ==="
 make -s -C "$SRC" O="$BT" M="$ROOT/third_party/bluetooth/driver" modules \
-	KBUILD_EXTRA_SYMBOLS="$BT_EXTRA $BT_DRIVERS/Module.symvers $KERNEL_SYMVERS"
+	KBUILD_EXTRA_SYMBOLS="$BT_EXTRA $BT_DRIVERS/Module.symvers"
 
 # ---------------------------------------------------------------- microsd ---
 # Keep the controller modular so its probe happens only after the safe-boot
@@ -176,7 +178,7 @@ mkdir -p "$MMC_CORE"
 seed_symvers "$MMC_CORE"
 echo "=== build MMC core ==="
 make -s -j"$(nproc)" -C "$SRC" O="$MMC" M="$SRC/drivers/mmc/core" MO="$MMC_CORE" \
-	KBUILD_EXTRA_SYMBOLS="$KERNEL_SYMVERS" modules
+	modules
 
 MMC_HOST=$MMC/drivers/mmc/host
 mkdir -p "$MMC_HOST"
@@ -184,7 +186,7 @@ seed_symvers "$MMC_HOST"
 MMC_EXTRA="$MMC_CORE/Module.symvers"
 echo "=== build dwmmc2 (Exynos) ==="
 make -s -j"$(nproc)" -C "$SRC" O="$MMC" M="$SRC/drivers/mmc/host" MO="$MMC_HOST" \
-	KBUILD_EXTRA_SYMBOLS="$MMC_EXTRA $KERNEL_SYMVERS" modules
+	KBUILD_EXTRA_SYMBOLS="$MMC_EXTRA" modules
 
 # --------------------------------------------------------------- stage ------
 MODREL=$OUT/lib/modules/$REL
