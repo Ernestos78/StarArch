@@ -117,7 +117,8 @@ Leave phone in TWRP; no auto reboot.
 
 Rootfs: GPT PARTNAME=USERDATA, ext4 label STARARCH, /etc/stararch-release,
 /sbin/init, Arch systemd. First boot: USB serial (ttyGS0) or display; SSH
-key-only if authorized key was injected at build; run `passwd stararch`.
+key-only if authorized key was injected at build. User stararch has the
+console/sudo password 1235 (change it with `passwd stararch`).
 
 Recovery after failure: restore TWRP backup; or stock firmware via Odin/Heimdall;
 do not restore EFS/modem unless you have verified backups and explicit recovery.
