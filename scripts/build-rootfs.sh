@@ -137,7 +137,6 @@ export HOME=/root
 PACKAGES="
 base systemd networkmanager openssh sudo e2fsprogs kmod
 iw pciutils wpa_supplicant
-gnome-console
 bluez bluez-utils mesa weston udisks2
 phosh phoc squeekboard
 pipewire pipewire-pulse pipewire-alsa wireplumber rtkit alsa-utils lsp-plugins-ladspa
@@ -150,11 +149,13 @@ pacman-key --populate archlinuxarm
 pacman -Syyu --noconfirm
 
 OPTIONAL_PACKAGES=""
-if pacman -Si gnome-control-center >/dev/null 2>&1; then
-	OPTIONAL_PACKAGES="gnome-control-center"
-else
-	echo "INFO: gnome-control-center is not currently available in configured Arch Linux ARM aarch64 repos; Phosh remains the supported settings session."
-fi
+for optional_pkg in gnome-console gnome-control-center; do
+	if pacman -Si "$optional_pkg" >/dev/null 2>&1; then
+		OPTIONAL_PACKAGES="$OPTIONAL_PACKAGES $optional_pkg"
+	else
+		echo "INFO: optional package $optional_pkg is unavailable in configured Arch Linux ARM aarch64 repos."
+	fi
+done
 
 echo "=== verify required AArch64 packages exist in configured repos ==="
 for p in $PACKAGES $OPTIONAL_PACKAGES; do
@@ -536,14 +537,16 @@ mount -o ro,norecovery,loop "$OUT_IMG" "$MNT" 2>/dev/null || mount -o ro,loop "$
 [ -x "$MNT/sbin/init" ] || { echo "missing /sbin/init" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/etc/os-release" ] || { echo "missing os-release" >&2; umount "$MNT"; exit 1; }
 grep -q '^ID=stararch' "$MNT/etc/os-release" || { echo "os-release ID not stararch" >&2; umount "$MNT"; exit 1; }
-for bin in iw lspci wpa_supplicant kgx; do
+for bin in iw lspci wpa_supplicant; do
 	[ -x "$MNT/usr/bin/$bin" ] || { echo "missing required userspace command: $bin" >&2; umount "$MNT"; exit 1; }
 done
-if [ -x "$MNT/usr/bin/gnome-control-center" ]; then
-	echo "optional GNOME Control Center is installed"
-else
-	echo "optional GNOME Control Center is unavailable; Phosh settings remain the default"
-fi
+for bin in kgx gnome-control-center; do
+	if [ -x "$MNT/usr/bin/$bin" ]; then
+		echo "optional desktop command installed: $bin"
+	else
+		echo "optional desktop command unavailable: $bin"
+	fi
+done
 [ -L "$MNT/etc/systemd/system/multi-user.target.wants/NetworkManager.service" ] || {
 	echo "NetworkManager is not enabled" >&2; umount "$MNT"; exit 1;
 }

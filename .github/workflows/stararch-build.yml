@@ -353,6 +353,17 @@ jobs:
           shellcheck -S error -s sh scripts/stararch-update-binary.sh || true   # syntax check; warnings already gated in build
           bash -n scripts/make-twrp-zip.sh scripts/build-kernel.sh scripts/build-rootfs.sh scripts/build-modules.sh
           python3 -m py_compile third_party/bluetooth/patch-btbcm.py kernel/configure-star2lte-dts.py
+          tmp=$(mktemp -d)
+          DTS=third_party/s9plus/src/mainline-dts/exynos9810-star2lte.dts
+          python3 kernel/configure-star2lte-dts.py "$DTS" "$tmp/recovery.dts" --ufs --power --touch --gpu --decon --wlan --fallback recovery
+          grep -Fq '0x1406080c 0x12345674' "$tmp/recovery.dts"
+          grep -Fq 'status = "okay"; /* WLAN-STATUS */' "$tmp/recovery.dts"
+          test "$(grep -c 'samsung,noirq-resume;' "$tmp/recovery.dts")" -ge 2
+          python3 kernel/configure-star2lte-dts.py "$DTS" "$tmp/boot.dts" --ufs --power --touch --gpu --decon --wlan --fallback boot
+          grep -Fq '0x1406080c 0x12345670' "$tmp/boot.dts"
+          python3 kernel/configure-star2lte-dts.py "$DTS" "$tmp/safe-default.dts" --fallback recovery
+          grep -Fq 'samsung,star2lte' "$tmp/safe-default.dts"
+          rm -rf "$tmp"
           sh -n rootfs/overlay/usr/local/sbin/stararch-doctor
           bash scripts/test-update-binary.sh
 
@@ -397,7 +408,7 @@ jobs:
           sudo mount -o ro,loop build/rootfs-artifact/root.img "$MNT"
 
           # The PCIe/BCM4361 path and its userspace dependencies must survive packaging.
-          for bin in iw lspci wpa_supplicant kgx; do
+          for bin in iw lspci wpa_supplicant; do
             test -x "$MNT/usr/bin/$bin"
           done
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
