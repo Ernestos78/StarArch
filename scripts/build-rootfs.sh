@@ -193,13 +193,12 @@ mkdir -p /etc/sudoers.d
 printf '%%wheel ALL=(ALL:ALL) ALL\n' > /etc/sudoers.d/10-stararch-wheel
 chmod 440 /etc/sudoers.d/10-stararch-wheel
 
-# SSH: key only; no root; no password
+# SSH: password or key for stararch; root cannot log in over SSH
 mkdir -p /etc/ssh/sshd_config.d
 cat > /etc/ssh/sshd_config.d/10-stararch.conf <<'SSHCFG'
 PermitRootLogin no
-PasswordAuthentication no
+PasswordAuthentication yes
 KbdInteractiveAuthentication no
-ChallengeResponseAuthentication no
 PubkeyAuthentication yes
 X11Forwarding no
 AllowUsers stararch
@@ -217,12 +216,11 @@ PROV
 chmod +x "$R/tmp/stararch-provision.sh"
 chroot "$R" /tmp/stararch-provision.sh
 
-# Console/sudo password for stararch. SSH stays key-only (PasswordAuthentication no),
-# so this only works on the USB serial console and for sudo. Override with the
-# STARARCH_PASSWORD environment variable; set it empty to keep the account locked.
+# One password for the whole system: root, stararch (console, SSH, sudo).
+# Override with STARARCH_PASSWORD; set it empty to keep the accounts locked.
 STARARCH_PASSWORD="${STARARCH_PASSWORD-1234}"
 if [ -n "$STARARCH_PASSWORD" ]; then
-	printf 'stararch:%s\n' "$STARARCH_PASSWORD" | chroot "$R" chpasswd
+	printf 'root:%s\nstararch:%s\n' "$STARARCH_PASSWORD" "$STARARCH_PASSWORD" | chroot "$R" chpasswd
 fi
 
 echo "=== StarArch hardware overlay: audio + Bluetooth + PipeWire ==="

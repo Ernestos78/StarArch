@@ -12,6 +12,10 @@
 #     is preserved in the boot image header; nothing here touches it)
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 
+# The initramfs only ships /bin/busybox: create every applet link first
+# (mount, sleep, grep, sed, setsid, switch_root, ...).
+/bin/busybox --install -s /bin 2>/dev/null || true
+
 mkdir -p /proc /sys /dev /run /tmp /newroot
 
 mount -t proc proc /proc 2>/dev/null || true
@@ -49,7 +53,9 @@ rescue() {
 		p=$(sed -n 's/^PARTNAME=//p' "$u" | head -n 1)
 		[ -n "$n" ] && echo "  /dev/$n PARTNAME=${p:-?}"
 	done
-	echo "Kernel log: cat /dev/kmsg | head -n 200  (if readable)"
+	echo "Partitions (/proc/partitions):"
+	cat /proc/partitions 2>/dev/null
+	echo "Kernel log: dmesg | tail -n 100   (or: cat /dev/kmsg) | head -n 200  (if readable)"
 	echo "TWRP recovery: stay powered off; Vol-up + Bixby + Power"
 	echo "=================================================="
 	# interactive shell on the console; PID 1 exits on EOF -> panic, that's fine
@@ -80,6 +86,10 @@ while [ "$i" -lt 120 ]; do
 		fi
 	done
 	[ -n "$root" ] && break
+	if [ "$i" -eq 20 ] || [ "$i" -eq 60 ]; then
+		log "still waiting for USERDATA ($((i / 2))s); /proc/partitions:"
+		cat /proc/partitions 2>/dev/null
+	fi
 	i=$((i + 1))
 	sleep 0.5
 done
