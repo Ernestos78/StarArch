@@ -229,7 +229,7 @@ if [ -d "$ROOT/rootfs/overlay" ]; then
 fi
 chmod 755 "$R/usr/local/sbin/"* 2>/dev/null || true
 mkdir -p "$R/etc/stararch"
-chroot "$R" usermod -aG audio,bluetooth stararch 2>/dev/null || true
+chroot "$R" usermod -aG audio,bluetooth,video,input,render stararch 2>/dev/null || true
 
 echo "=== firmware: calliope DSP, BCM4361 Bluetooth, Wi-Fi backup ==="
 mkdir -p "$R/usr/lib/firmware/brcm"
@@ -321,7 +321,25 @@ cat > "$R/etc/fstab" <<'EOF'
 EOF
 
 echo "=== services ==="
-ln -sf /usr/lib/systemd/system/multi-user.target "$R/etc/systemd/system/default.target"
+# Phosh via greetd, autologin as stararch (graphical.target is the default).
+# Console (serial ttyGS0) and SSH stay available if the display fails.
+ln -sf /usr/lib/systemd/system/graphical.target "$R/etc/systemd/system/default.target"
+mkdir -p "$R/etc/greetd" "$R/etc/systemd/system/graphical.target.wants" "$R/etc/systemd/system/multi-user.target.wants"
+cat > "$R/etc/greetd/config.toml" <<'CFG'
+[terminal]
+vt = 1
+
+[default_session]
+command = "phosh-session"
+user = "stararch"
+
+[initial_session]
+command = "phosh-session"
+user = "stararch"
+CFG
+ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/display-manager.service"
+ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/graphical.target.wants/greetd.service"
+ln -sf /usr/lib/systemd/system/seatd.service "$R/etc/systemd/system/multi-user.target.wants/seatd.service"
 mkdir -p "$R/etc/systemd/system/multi-user.target.wants" "$R/etc/systemd/system/getty.target.wants"
 ln -sf /usr/lib/systemd/system/NetworkManager.service "$R/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
 ln -sf /usr/lib/systemd/system/sshd.service "$R/etc/systemd/system/multi-user.target.wants/sshd.service"
