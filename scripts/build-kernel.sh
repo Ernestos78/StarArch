@@ -376,7 +376,10 @@ echo "=== kernel ==="
 # for derived module builds to resolve built-in exports like jiffies,
 # rfkill_*, mmc_*, snd_*, hci_*, etc.).
 make -j"$(nproc)" O=out Image dtbs vmlinux > "$B/kernel-build.log" 2>&1 || {
-	grep -nE '\*\*\*|error:|Error [0-9]|undefined reference' "$B/kernel-build.log" | head -40
+	echo "ERROR: kernel/Image/DTB build failed; matching diagnostics:" >&2
+	grep -nEi 'error:|fatal|syntax error|warning:|undefined reference|no such file|not found|\*\*\*' "$B/kernel-build.log" | tail -100 >&2 || true
+	echo "---- last 160 lines of kernel-build.log ----" >&2
+	tail -n 160 "$B/kernel-build.log" >&2
 	exit 1
 }
 IMAGE=$SRC/out/arch/arm64/boot/Image

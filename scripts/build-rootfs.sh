@@ -136,7 +136,7 @@ export HOME=/root
 
 PACKAGES="
 base systemd networkmanager openssh sudo e2fsprogs kmod
-iw pciutils wpa_supplicant
+iw pciutils wpa_supplicant gnome-console
 bluez bluez-utils mesa weston udisks2
 phosh phoc squeekboard
 pipewire pipewire-pulse pipewire-alsa wireplumber rtkit alsa-utils lsp-plugins-ladspa
@@ -149,7 +149,7 @@ pacman-key --populate archlinuxarm
 pacman -Syyu --noconfirm
 
 OPTIONAL_PACKAGES=""
-for optional_pkg in gnome-console gnome-control-center; do
+for optional_pkg in gnome-control-center; do
 	if pacman -Si "$optional_pkg" >/dev/null 2>&1; then
 		OPTIONAL_PACKAGES="$OPTIONAL_PACKAGES $optional_pkg"
 	else
@@ -537,10 +537,10 @@ mount -o ro,norecovery,loop "$OUT_IMG" "$MNT" 2>/dev/null || mount -o ro,loop "$
 [ -x "$MNT/sbin/init" ] || { echo "missing /sbin/init" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/etc/os-release" ] || { echo "missing os-release" >&2; umount "$MNT"; exit 1; }
 grep -q '^ID=stararch' "$MNT/etc/os-release" || { echo "os-release ID not stararch" >&2; umount "$MNT"; exit 1; }
-for bin in iw lspci wpa_supplicant; do
+for bin in iw lspci wpa_supplicant kgx; do
 	[ -x "$MNT/usr/bin/$bin" ] || { echo "missing required userspace command: $bin" >&2; umount "$MNT"; exit 1; }
 done
-for bin in kgx gnome-control-center; do
+for bin in gnome-control-center; do
 	if [ -x "$MNT/usr/bin/$bin" ]; then
 		echo "optional desktop command installed: $bin"
 	else

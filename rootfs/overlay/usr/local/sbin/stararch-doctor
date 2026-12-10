@@ -49,9 +49,7 @@ nmcli general status 2>/dev/null || true
 nmcli device status 2>/dev/null || true
 echo
 echo "=== Required tools ==="
-for c in lspci iw wpa_supplicant; do
+for c in lspci iw wpa_supplicant kgx; do
     command -v "$c" 2>/dev/null || echo "missing required command: $c"
 done
-for c in kgx gnome-control-center; do
-    command -v "$c" 2>/dev/null || echo "optional desktop command is not installed: $c"
-done
+command -v gnome-control-center 2>/dev/null || echo "optional GNOME Settings app is not installed"
