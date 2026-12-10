@@ -95,35 +95,10 @@ echo "=== device tree ==="
 if [ "$DEVICE" = starlte ]; then
 	python3 "$ROOT/kernel/make-dts.py" "$BASE_DTS" "$SRC/$DTS" "${DTS_FLAGS[@]}" --fallback "$FALLBACK"
 else
-	# star2lte bring-up: keep S9+ base DTS; do NOT use starlte make-dts.py transforms.
-	cp "$BASE_DTS" "$SRC/$DTS"
-	# UFS defaults on in scripts; star2lte base DTS has UFS disabled. Enable exactly the UFS host + VCC like starlte's --ufs.
-	if [ -n "$UFS" ]; then
-		python3 - "$SRC/$DTS" <<'PYUFS'
-import pathlib, re, sys
-p = pathlib.Path(sys.argv[1])
-s = p.read_text()
-pat = r'status = "disabled"; /\* UFS-STATUS \*/'
-s2, n = re.subn(pat, 'status = "okay"; /* UFS-STATUS */', s)
-if n != 2:
-    raise SystemExit(f"star2lte UFS: expected 2 UFS-STATUS disabled nodes, found {n}")
-p.write_text(s2)
-print('star2lte UFS enabled: ufs_vcc + ufs@11120000', file=sys.stderr)
-PYUFS
-	fi
-	if [ "$FALLBACK" = recovery ]; then
-		python3 - "$SRC/$DTS" <<'PY'
-import pathlib, re, sys
-p = pathlib.Path(sys.argv[1])
-s = p.read_text()
-s2, n = re.subn(r'(exynos9810-inform3\s*=\s*<)0x[0-9a-fA-F]+(>;)', r'\g<1>0x12345674\g<2>', s, count=1)
-if n:
-    p.write_text(s2)
-    print('patched inform3 for recovery fallback')
-else:
-    print('WARNING: exynos9810-inform3 not found; leaving DTS unchanged', file=sys.stderr)
-PY
-	fi
+	# Keep the SM-G965F board DTS intact, but honour the same feature switches
+	# as the S9 build. In particular --wlan must enable PCIe channel 0 (BCM4361)
+	# and restore its GPIO pinctrl providers before PCI resume_noirq.
+	python3 "$ROOT/kernel/configure-star2lte-dts.py" "$BASE_DTS" "$SRC/$DTS" "${DTS_FLAGS[@]}" --fallback "$FALLBACK"
 fi
 DTB_NAME=$(basename "$DTS" .dts).dtb
 grep -q "$DTB_NAME" "$SRC/arch/arm64/boot/dts/exynos/Makefile" ||
@@ -337,6 +312,7 @@ if [ -n "$WLAN" ]; then
 		echo "WARNING: using S9 Wi-Fi NVRAM; put S9+ stock files in firmware/star2lte/ for correct calibration" >&2
 	fi
 	cfg --enable PCI
+	cfg --enable PCI_MSI
 	cfg --enable PCIE_DW
 	cfg --enable PCIE_DW_HOST
 	cfg --enable PCIE_EXYNOS9810
@@ -367,6 +343,30 @@ cfg --set-str LOCALVERSION "-stararch"
 CMDLINE="console=tty0 console=ramoops-1 loglevel=7 panic=5 keep_bootcon maxcpus=8 s9p_vendor_m3_defaults s3c2410_wdt.tmr_atboot=1 s3c2410_wdt.tmr_margin=60${EXTRA:+ $EXTRA}"
 cfg --set-str CMDLINE "$CMDLINE"
 make -s O=out olddefconfig
+if [ -n "$WLAN" ]; then
+	for sym in PCI PCI_MSI PCIE_DW PCIE_DW_HOST PCIE_EXYNOS9810 WLAN WIRELESS CFG80211 BRCMUTIL BRCMFMAC BRCMFMAC_PCIE; do
+		grep -qx "CONFIG_${sym}=y" out/.config || {
+			echo "ERROR: required Wi-Fi kernel option CONFIG_${sym} is not built-in" >&2
+			exit 1
+		}
+	done
+	grep -Fq 'status = "okay"; /* WLAN-STATUS */' "$SRC/$DTS" || {
+		echo "ERROR: star2lte PCIe Wi-Fi node is not enabled in the generated DTS" >&2; exit 1;
+	}
+	[ "$(grep -c 'samsung,noirq-resume;' "$SRC/$DTS")" -ge 2 ] || {
+		echo "ERROR: PCIe GPIO pinctrl providers are missing noirq-resume restore" >&2; exit 1;
+	}
+	for fw in brcm/brcmfmac4361-pcie.bin brcm/brcmfmac4361-pcie.txt brcm/brcmfmac4361-pcie.clm_blob; do
+		test -s "$B/firmware/$fw" || { echo "ERROR: embedded Wi-Fi firmware missing: $fw" >&2; exit 1; }
+	done
+	grep -Fq 'brcm/brcmfmac4361-pcie.bin' out/.config || {
+		echo "ERROR: BCM4361 firmware is not configured for built-in embedding" >&2; exit 1;
+	}
+	grep -Fq 'brcm/brcmfmac4361-pcie.txt' out/.config || {
+		echo "ERROR: BCM4361 NVRAM is not configured for built-in embedding" >&2; exit 1;
+	}
+	grep -E '^CONFIG_(PCI|PCI_MSI|PCIE_DW|PCIE_DW_HOST|PCIE_EXYNOS9810|WLAN|WIRELESS|CFG80211|BRCMUTIL|BRCMFMAC|BRCMFMAC_PCIE)=' out/.config
+fi
 grep -E '^CONFIG_(CMDLINE|SCSI_UFS_EXYNOS9810|USB_CONFIGFS_NCM|S3C2410_WATCHDOG|PSTORE_RAM|DRM_EXYNOS_BOOTFB|PHY_EXYNOS5_USBDRD|USB_DWC3_GADGET|USB_DWC3_MODE)' out/.config ||
 	true
 grep -E '^(# )?CONFIG_(S9P_ACPM|ARM_S9P_CPUFREQ|DRM_PANFROST|DRM_S9P_DECON|CPU_FREQ)[ =]' out/.config || true

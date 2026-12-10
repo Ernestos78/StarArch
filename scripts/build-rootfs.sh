@@ -136,6 +136,8 @@ export HOME=/root
 
 PACKAGES="
 base systemd networkmanager openssh sudo e2fsprogs kmod
+iw pciutils wpa_supplicant
+gnome-console gnome-control-center
 bluez bluez-utils mesa weston udisks2
 phosh phoc squeekboard
 pipewire pipewire-pulse pipewire-alsa wireplumber rtkit alsa-utils lsp-plugins-ladspa
@@ -197,10 +199,15 @@ chmod 440 /etc/sudoers.d/10-stararch-wheel
 mkdir -p /etc/ssh/sshd_config.d
 cat > /etc/ssh/sshd_config.d/10-stararch.conf <<'SSHCFG'
 PermitRootLogin no
-PasswordAuthentication yes
+PermitEmptyPasswords no
+PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
+AuthenticationMethods publickey
+AllowAgentForwarding no
+AllowTcpForwarding no
 X11Forwarding no
+PermitTunnel no
 AllowUsers stararch
 SSHCFG
 
@@ -522,6 +529,46 @@ mount -o ro,norecovery,loop "$OUT_IMG" "$MNT" 2>/dev/null || mount -o ro,loop "$
 [ -x "$MNT/sbin/init" ] || { echo "missing /sbin/init" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/etc/os-release" ] || { echo "missing os-release" >&2; umount "$MNT"; exit 1; }
 grep -q '^ID=stararch' "$MNT/etc/os-release" || { echo "os-release ID not stararch" >&2; umount "$MNT"; exit 1; }
+for bin in iw lspci wpa_supplicant gnome-control-center kgx; do
+	[ -x "$MNT/usr/bin/$bin" ] || { echo "missing required userspace command: $bin" >&2; umount "$MNT"; exit 1; }
+done
+[ -L "$MNT/etc/systemd/system/multi-user.target.wants/NetworkManager.service" ] || {
+	echo "NetworkManager is not enabled" >&2; umount "$MNT"; exit 1;
+}
+grep -q '^PasswordAuthentication no
+if [ "${STARARCH_REQUIRE_AUDIO_BT:-0}" = 1 ]; then
+	[ -n "${KREL:-}" ] || { echo "missing kernel release for audio/BT checks" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/modules/$KREL/extra/snd-zrn-abox.ko" ] || { echo "no audio module in image" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/modules/$KREL/extra/zrn-bt.ko" ] || { echo "no Bluetooth module in image" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/modules/$KREL/extra/dw_mmc-exynos.ko" ] || { echo "no microSD module in image" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/firmware/calliope_sram.bin" ] || { echo "no calliope DSP firmware in image" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/firmware/brcm/BCM4361B2.hcd" ] || { echo "no Bluetooth firmware in image" >&2; umount "$MNT"; exit 1; }
+	[ -L "$MNT/etc/systemd/system/multi-user.target.wants/ztoscirrusaudio.service" ] || { echo "audio service not enabled" >&2; umount "$MNT"; exit 1; }
+	[ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-sdcard.service" ] || { echo "microSD service not enabled" >&2; umount "$MNT"; exit 1; }
+	[ -L "$MNT/etc/systemd/system/multi-user.target.wants/bluetooth.service" ] || { echo "BlueZ not enabled" >&2; umount "$MNT"; exit 1; }
+	[ -L "$MNT/etc/systemd/user/default.target.wants/pipewire.service" ] || { echo "PipeWire not enabled" >&2; umount "$MNT"; exit 1; }
+fi
+umount "$MNT"; rmdir "$MNT"
+
+# record hashes + sizes
+( cd "$(dirname "$OUT_IMG")" && sha256sum "$(basename "$OUT_IMG")" ) > "$OUT_IMG.sha256"
+{
+	echo "image=$OUT_IMG"
+	echo "label=STARARCH block_size=4096 fs=ext4 sparse=1"
+	echo "uncompressed_bytes=$(stat -c %s "$OUT_IMG")"
+	echo "min_userdata_capacity_check=preflight_TWRP_blockdev_getsize64_required"
+	echo "archlinuxarm_tarball_url=$archive_url"
+	echo "archlinuxarm_tarball_sha256=$archive_sha256"
+	echo "archlinuxarm_signing_key_fingerprint=$signing_key_fingerprint"
+	echo "packages_file=$ROOT/build/packages-stararch.txt"
+	echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+} > "$ROOT/build/rootfs-build-metadata.txt"
+
+echo "ROOTFS_OK $OUT_IMG"
+ls -lh "$OUT_IMG"
+ "$MNT/etc/ssh/sshd_config.d/10-stararch.conf" || {
+	echo "SSH password authentication must stay disabled" >&2; umount "$MNT"; exit 1;
+}
 [ -x "$MNT/usr/lib/systemd/systemd" ] || [ -x "$MNT/sbin/init" ] || true
 if [ "${STARARCH_REQUIRE_AUDIO_BT:-0}" = 1 ]; then
 	[ -n "${KREL:-}" ] || { echo "missing kernel release for audio/BT checks" >&2; umount "$MNT"; exit 1; }
