@@ -391,103 +391,17 @@ jobs:
           split=$(find release-assets -maxdepth 1 \( -name '*.z[0-9][0-9]' -o -name '*.part*' \) -print -quit)
           [ -z "$split" ]
 
+          [ -n "$REL" ]
+          MNT=$(mktemp -d)
+          trap 'sudo umount "$MNT" 2>/dev/null || true; rmdir "$MNT" 2>/dev/null || true' EXIT
+          sudo mount -o ro,loop build/rootfs-artifact/root.img "$MNT"
+
           # The PCIe/BCM4361 path and its userspace dependencies must survive packaging.
           for bin in iw lspci wpa_supplicant gnome-control-center kgx; do
             test -x "$MNT/usr/bin/$bin"
           done
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
-          grep -q '^PasswordAuthentication no
-          [ -n "$REL" ]
-          MNT=$(mktemp -d)
-          trap 'sudo umount "$MNT" 2>/dev/null || true; rmdir "$MNT" 2>/dev/null || true' EXIT
-          sudo mount -o ro,loop build/rootfs-artifact/root.img "$MNT"
-          test -s "$MNT/usr/lib/modules/$REL/extra/snd-zrn-abox.ko"
-          test -s "$MNT/usr/lib/modules/$REL/extra/zrn-bt.ko"
-          test -s "$MNT/usr/lib/firmware/calliope_sram.bin"
-          test -s "$MNT/usr/lib/firmware/brcm/BCM4361B2.hcd"
-          test -L "$MNT/etc/systemd/system/multi-user.target.wants/ztoscirrusaudio.service"
-          test -L "$MNT/etc/systemd/system/multi-user.target.wants/zrn-bluetooth.service"
-          test -L "$MNT/etc/systemd/system/multi-user.target.wants/bluetooth.service"
-          test -L "$MNT/etc/systemd/user/default.target.wants/pipewire.service"
-          modinfo -F vermagic "$MNT/usr/lib/modules/$REL/extra/snd-zrn-abox.ko"
-          vm=$(modinfo -F vermagic "$MNT/usr/lib/modules/$REL/extra/snd-zrn-abox.ko" | awk '{print $1}')
-          [ "$vm" = "$REL" ]
-          sudo umount "$MNT"
-          rmdir "$MNT"
-          trap - EXIT
-
-      - name: Upload StarArch-star2lte-TWRP.zip + sha256 sidecar (no splitting; no Actions-only fallback)
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
-        with:
-          name: stararch-twrp-installer
-          if-no-files-found: error
-          compression-level: 0
-          path: |
-            release-assets/StarArch-star2lte-TWRP.zip
-            release-assets/StarArch-star2lte-TWRP.zip.sha256
-
-      - name: Upload boot-s9plus.img separately for rollback + manual BOOT-only flash
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
-        with:
-          name: stararch-kernel-boot-img
-          if-no-files-found: error
-          compression-level: 0
-          path: build/kernel-artifact/boot-s9plus.img
-
-      # ---------------------------------------------------------- release ---
-  release:
-    name: Optional GitHub draft release (single unsplit zip + boot + checksums)
-    runs-on: ubuntu-24.04
-    needs: [twrp_package]
-    if: ${{ github.event.inputs.tag_name != '' }}
-    permissions:
-      contents: write
-    steps:
-      - name: Download StarArch TWRP package
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
-        with:
-          name: stararch-twrp-installer
-          path: release-assets
-
-      - name: Download boot-s9plus.img
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
-        with:
-          name: stararch-kernel-boot-img
-          path: release-assets
-
-      - name: sha256sums for release
-        run: |
-          cd release-assets
-          sha256sum StarArch-star2lte-TWRP.zip boot-s9plus.img > SHA256SUMS
-
-      - name: Publish draft release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          tag="${{ github.event.inputs.tag_name }}"
-          gh release create "$tag" \
-            release-assets/StarArch-star2lte-TWRP.zip \
-            release-assets/StarArch-star2lte-TWRP.zip.sha256 \
-            release-assets/boot-s9plus.img \
-            release-assets/SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" \
-            --draft --prerelease \
-            --title "StarArch star2lte TWRP $tag" \
-            --notes "Single-file StarArch star2lte (SM-G965F) ZIP32. Writes BOOT + USERDATA only; erases USERDATA. No EFS/modem/RECOVERY/VENDOR. Not hardware verified. boot-s9plus.img included in zip + separately. Keep TWRP + backups." \
-          || gh release upload "$tag" \
-            release-assets/StarArch-star2lte-TWRP.zip \
-            release-assets/StarArch-star2lte-TWRP.zip.sha256 \
-            release-assets/boot-s9plus.img \
-            release-assets/SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --clobber
- "$MNT/etc/ssh/sshd_config.d/10-stararch.conf"
-
-          # the packaged rootfs must contain the exact-kernel sound + Bluetooth stack
-          REL=$(sed -n 's/^kernel_release=//p' build/modules-artifact/modules-metadata.txt | head -n1)
-          [ -n "$REL" ]
-          MNT=$(mktemp -d)
-          trap 'sudo umount "$MNT" 2>/dev/null || true; rmdir "$MNT" 2>/dev/null || true' EXIT
-          sudo mount -o ro,loop build/rootfs-artifact/root.img "$MNT"
+          grep -q "PasswordAuthentication no$" "$MNT/etc/ssh/sshd_config.d/10-stararch.conf"
           test -s "$MNT/usr/lib/modules/$REL/extra/snd-zrn-abox.ko"
           test -s "$MNT/usr/lib/modules/$REL/extra/zrn-bt.ko"
           test -s "$MNT/usr/lib/firmware/calliope_sram.bin"
