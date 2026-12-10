@@ -114,7 +114,10 @@ def main() -> None:
                 raise SystemExit(f"{node}: closing brace not found")
             block_node = text[start_node:end_node]
             if "samsung,noirq-resume;" not in block_node:
-                text = text[:end_node] + "\n\tsamsung,noirq-resume;" + text[end_node:]
+                # Device-tree syntax requires node properties before child nodes.
+                # Insert immediately after the opening brace, not after pin groups.
+                insert_at = start_node
+                text = text[:insert_at] + "\n\tsamsung,noirq-resume;" + text[insert_at:]
 
         add_noirq("pinctrl_fsys1")
         add_noirq("pinctrl_peric0")

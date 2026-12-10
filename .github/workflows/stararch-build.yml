@@ -359,6 +359,15 @@ jobs:
           grep -Fq '0x1406080c 0x12345674' "$tmp/recovery.dts"
           grep -Fq 'status = "okay"; /* WLAN-STATUS */' "$tmp/recovery.dts"
           test "$(grep -c 'samsung,noirq-resume;' "$tmp/recovery.dts")" -ge 2
+          python3 - "$tmp/recovery.dts" <<'PY'
+          import pathlib, sys
+          text = pathlib.Path(sys.argv[1]).read_text()
+          for node, child in (("pinctrl_fsys1", "pcie0_clkreq:"), ("pinctrl_peric0", "hsi2c10_bus:")):
+              start = text.index(f"&{node} {{")
+              end = text.index("\\n};", start)
+              block = text[start:end]
+              assert block.index("samsung,noirq-resume;") < block.index(child), f"{node}: property placed after subnode"
+          PY
           python3 kernel/configure-star2lte-dts.py "$DTS" "$tmp/boot.dts" --ufs --power --touch --gpu --decon --wlan --fallback boot
           grep -Fq '0x1406080c 0x12345670' "$tmp/boot.dts"
           python3 kernel/configure-star2lte-dts.py "$DTS" "$tmp/safe-default.dts" --fallback recovery
