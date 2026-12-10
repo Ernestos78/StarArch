@@ -43,10 +43,64 @@ def main() -> None:
 
     if args.ufs:
         enable("UFS", 2)
+
+    def replace_exact(old: str, new: str, count: int = 1) -> None:
+        nonlocal text
+        actual = text.count(old)
+        if actual != count:
+            raise SystemExit(f"expected {count} occurrence(s) of {old!r}, found {actual}")
+        text = text.replace(old, new)
+
+    if not args.power:
+        # Same conservative default as make-dts.py: leave the PMIC present,
+        # but disable its interrupt consumers until the power stack is selected.
+        replace_exact(
+            "\t\t\tinterrupt-controller;\n\t\t\t#interrupt-cells = <1>;",
+            "\t\t\tinterrupt-controller;\n\t\t\t#interrupt-cells = <1>;\n\t\t\tstatus = \"disabled\";",
+        )
+        for irq in (0, 2):
+            replace_exact(
+                f"\t\t\tinterrupt-parent = <&max77705>;\n\t\t\tinterrupts = <{irq}>;",
+                f"\t\t\tinterrupt-parent = <&max77705>;\n\t\t\tinterrupts = <{irq}>;\n\t\t\tstatus = \"disabled\";",
+            )
+    else:
+        for marker in (
+            'compatible = "maxim,max77705";',
+            'compatible = "maxim,max77705-charger";',
+            'compatible = "maxim,max77705-battery";',
+        ):
+            if text.count(marker) != 1:
+                raise SystemExit(f"power: expected one {marker!r}, found {text.count(marker)}")
+
+    if not args.touch:
+        replace_exact(
+            "\t\t\ttouchscreen-size-y = <4096>;",
+            "\t\t\ttouchscreen-size-y = <4096>;\n\t\t\tstatus = \"disabled\";",
+        )
+    else:
+        for marker in (
+            'compatible = "samsung,s6sy761";',
+            "touchscreen-size-x = <4096>;",
+            "touchscreen-size-y = <4096>;",
+        ):
+            if text.count(marker) != 1:
+                raise SystemExit(f"touch: expected one {marker!r}, found {text.count(marker)}")
+
     if args.gpu:
         enable("GPU", 1)
+    else:
+        replace_exact(
+            "\t\t#power-domain-cells = <0>;\n\t\tlabel = \"G3D\";",
+            "\t\t#power-domain-cells = <0>;\n\t\tlabel = \"G3D\";\n\t\tstatus = \"disabled\";",
+        )
+        replace_exact(
+            '\t\tclock-output-names = "g3d";',
+            '\t\tclock-output-names = "g3d";\n\t\tstatus = "disabled";',
+        )
+
     if args.decon:
         enable("DECON", 1)
+
     if args.wlan:
         enable("WLAN", 1)
 
@@ -55,13 +109,13 @@ def main() -> None:
             token = f"&{node} {{"
             if text.count(token) != 1:
                 raise SystemExit(f"{node}: expected one pinctrl node, found {text.count(token)}")
-            start = text.index(token) + len(token)
-            end = text.find("\n};", start)
-            if end < 0:
+            start_node = text.index(token) + len(token)
+            end_node = text.find("\n};", start_node)
+            if end_node < 0:
                 raise SystemExit(f"{node}: closing brace not found")
-            block = text[start:end]
-            if "samsung,noirq-resume;" not in block:
-                text = text[:end] + "\n\tsamsung,noirq-resume;" + text[end:]
+            block_node = text[start_node:end_node]
+            if "samsung,noirq-resume;" not in block_node:
+                text = text[:end_node] + "\n\tsamsung,noirq-resume;" + text[end_node:]
 
         add_noirq("pinctrl_fsys1")
         add_noirq("pinctrl_peric0")
