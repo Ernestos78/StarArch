@@ -408,7 +408,7 @@ jobs:
           sudo mount -o ro,loop build/rootfs-artifact/root.img "$MNT"
 
           # The PCIe/BCM4361 path and its userspace dependencies must survive packaging.
-          for bin in iw lspci wpa_supplicant; do
+          for bin in iw lspci wpa_supplicant kgx; do
             test -x "$MNT/usr/bin/$bin"
           done
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
