@@ -1,0 +1,54 @@
+#!/bin/sh
+# Read-only StarArch hardware/network diagnostic report.
+set -u
+echo "=== StarArch system ==="
+uname -a
+cat /etc/stararch-release 2>/dev/null || cat /etc/os-release 2>/dev/null || true
+
+echo
+echo "=== PCIe devices ==="
+if command -v lspci >/dev/null 2>&1; then
+    lspci -nn -k || true
+else
+    echo "lspci is not installed"
+fi
+if [ -d /sys/bus/pci/devices ]; then
+    found=0
+    for d in /sys/bus/pci/devices/*; do
+        [ -e "$d" ] || continue
+        found=1
+        echo "-- $d"
+        for f in vendor device class; do
+            [ -r "$d/$f" ] && printf '%s=' "$f" && cat "$d/$f"
+        done
+        [ -L "$d/driver" ] && echo "driver=$(basename "$(readlink "$d/driver")")" || echo "driver=unbound"
+    done
+    [ "$found" -eq 1 ] || echo "PCI sysfs exists but no endpoint is enumerated"
+else
+    echo "/sys/bus/pci/devices is missing"
+fi
+
+echo
+echo "=== Network interfaces ==="
+ip -br link 2>/dev/null || ip link 2>/dev/null || true
+if command -v iw >/dev/null 2>&1; then iw dev || true; else echo "iw is not installed"; fi
+if command -v rfkill >/dev/null 2>&1; then rfkill list || true; fi
+
+echo
+echo "=== Kernel drivers and firmware ==="
+grep -E '(^| )(brcmfmac|brcmutil|pcie-exynos9810|cfg80211)( |$)' /proc/modules 2>/dev/null || true
+for f in /usr/lib/firmware/brcm/brcmfmac4361-pcie.bin /usr/lib/firmware/brcm/brcmfmac4361-pcie.txt /usr/lib/firmware/brcm/brcmfmac4361-pcie.clm_blob; do
+    [ -s "$f" ] && echo "present: $f" || echo "missing: $f"
+done
+dmesg 2>/dev/null | grep -Ei 'pcie|brcm|bcm4361|wlan|firmware|cfg80211' | tail -n 100 || true
+
+echo
+echo "=== NetworkManager ==="
+systemctl is-active NetworkManager 2>/dev/null || true
+nmcli general status 2>/dev/null || true
+nmcli device status 2>/dev/null || true
+echo
+echo "=== Required tools ==="
+for c in lspci iw wpa_supplicant gnome-control-center kgx; do
+    command -v "$c" 2>/dev/null || echo "missing command: $c"
+done
