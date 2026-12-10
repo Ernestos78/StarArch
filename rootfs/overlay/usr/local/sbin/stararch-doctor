@@ -49,7 +49,9 @@ nmcli general status 2>/dev/null || true
 nmcli device status 2>/dev/null || true
 echo
 echo "=== Required tools ==="
-for c in lspci iw wpa_supplicant kgx; do
-    command -v "$c" 2>/dev/null || echo "missing command: $c"
+for c in lspci iw wpa_supplicant; do
+    command -v "$c" 2>/dev/null || echo "missing required command: $c"
 done
-command -v gnome-control-center 2>/dev/null || echo "optional GNOME Control Center is not installed (not in every Arch Linux ARM aarch64 repo)"
+for c in kgx gnome-control-center; do
+    command -v "$c" 2>/dev/null || echo "optional desktop command is not installed: $c"
+done

@@ -9,7 +9,6 @@ resume properties needed by the BCM4361 PCIe Wi-Fi host.
 from __future__ import annotations
 
 import argparse
-import re
 from pathlib import Path
 
 
@@ -120,11 +119,14 @@ def main() -> None:
         add_noirq("pinctrl_fsys1")
         add_noirq("pinctrl_peric0")
 
-    if args.fallback == "recovery":
-        pattern = r"(exynos9810-inform3\s*=\s*<)0x[0-9a-fA-F]+(>;)"
-        text, count = re.subn(pattern, r"\g<1>0x12345674\g<2>", text, count=1)
-        if count != 1:
-            raise SystemExit("star2lte INFORM3 property not found; refusing recovery fallback patch")
+    inform3_recovery = "\t\t\t\t    <0x1406080c 0x12345674>,\t/* PMU INFORM3 = recovery */"
+    if args.fallback == "boot":
+        replace_exact(
+            inform3_recovery,
+            "\t\t\t\t    <0x1406080c 0x12345670>,\t/* PMU INFORM3 = normal boot */",
+        )
+    elif text.count(inform3_recovery) != 1:
+        raise SystemExit("star2lte recovery INFORM3 value is missing or ambiguous")
 
     if text.count(original_model) != 1 or text.count(original_compatible) != 1:
         raise SystemExit("star2lte identity changed unexpectedly")

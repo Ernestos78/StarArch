@@ -380,7 +380,7 @@ make -j"$(nproc)" O=out Image dtbs vmlinux > "$B/kernel-build.log" 2>&1 || {
 	exit 1
 }
 IMAGE=$SRC/out/arch/arm64/boot/Image
-DTB="${DTB:-$SRC/out/arch/arm64/boot/dts/exynos/exynos9810-starlte-zt.dtb}"
+DTB="${DTB:-$SRC/out/arch/arm64/boot/dts/exynos/$DTB_NAME}"
 ls -l "$IMAGE" "$DTB"
 if grep -q '=m$' out/.config; then
 	echo "note: $(grep -c '=m$' out/.config) symbols are =m and are not built"
