@@ -17,6 +17,10 @@ on:
         description: 'Optional SSH public key for user `stararch` (public key only)'
         required: false
         default: ''
+      enable_gpu:
+        description: 'Enable Mali-G72 (Panfrost) + DECON in the DTS/kernel (untested on star2lte; flash boot-s9plus.img only first)'
+        required: false
+        default: 'false'
       build_id:
         description: 'Build identifier'
         required: false
@@ -205,11 +209,14 @@ jobs:
       - name: Build StarArch star2lte kernel + uniLoader + mkboot (own vendored port; fallback recovery)
         env:
           STARARCH_BUILD_ID: ${{ inputs.build_id || github.run_id }}
+          ENABLE_GPU: ${{ inputs.enable_gpu }}
         run: |
+          GPU_FLAGS=()
+          if [ "${ENABLE_GPU:-false}" = true ]; then GPU_FLAGS=(--gpu --decon); fi
           bash scripts/build-kernel.sh stararch-star2lte-boot \
             --device star2lte \
             --fallback recovery \
-            --power --touch --cpufreq --wlan
+            --power --touch --cpufreq --wlan "${GPU_FLAGS[@]}"
           cp out/stararch-star2lte-boot.img build/boot-s9plus.img
           cp out/stararch-star2lte-boot.config build/boot-s9plus.config 2>/dev/null || true
           cp out/stararch-star2lte-boot.dts build/boot-s9plus.dts 2>/dev/null || true

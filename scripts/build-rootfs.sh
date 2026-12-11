@@ -149,7 +149,7 @@ pacman-key --populate archlinuxarm
 pacman -Syyu --noconfirm
 
 OPTIONAL_PACKAGES=""
-for optional_pkg in gnome-control-center; do
+for optional_pkg in gnome-control-center gnome-software; do
 	if pacman -Si "$optional_pkg" >/dev/null 2>&1; then
 		OPTIONAL_PACKAGES="$OPTIONAL_PACKAGES $optional_pkg"
 	else
@@ -539,7 +539,7 @@ grep -q '^ID=stararch' "$MNT/etc/os-release" || { echo "os-release ID not starar
 for bin in iw lspci wpa_supplicant kgx; do
 	[ -x "$MNT/usr/bin/$bin" ] || { echo "missing required userspace command: $bin" >&2; umount "$MNT"; exit 1; }
 done
-for bin in gnome-control-center; do
+for bin in gnome-control-center gnome-software; do
 	if [ -x "$MNT/usr/bin/$bin" ]; then
 		echo "optional desktop command installed: $bin"
 	else
