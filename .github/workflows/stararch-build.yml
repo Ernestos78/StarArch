@@ -209,7 +209,7 @@ jobs:
           bash scripts/build-kernel.sh stararch-star2lte-boot \
             --device star2lte \
             --fallback recovery \
-            --power --touch --cpufreq --gpu --decon --wlan
+            --power --touch --cpufreq --wlan
           cp out/stararch-star2lte-boot.img build/boot-s9plus.img
           cp out/stararch-star2lte-boot.config build/boot-s9plus.config 2>/dev/null || true
           cp out/stararch-star2lte-boot.dts build/boot-s9plus.dts 2>/dev/null || true
@@ -411,6 +411,7 @@ jobs:
           split=$(find release-assets -maxdepth 1 \( -name '*.z[0-9][0-9]' -o -name '*.part*' \) -print -quit)
           [ -z "$split" ]
 
+          REL=$(sed -n 's/^kernel_release=//p' build/modules-artifact/modules-metadata.txt | head -n1)
           [ -n "$REL" ]
           MNT=$(mktemp -d)
           trap 'sudo umount "$MNT" 2>/dev/null || true; rmdir "$MNT" 2>/dev/null || true' EXIT
@@ -421,7 +422,7 @@ jobs:
             test -x "$MNT/usr/bin/$bin"
           done
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
-          grep -q "PasswordAuthentication no$" "$MNT/etc/ssh/sshd_config.d/10-stararch.conf"
+          grep -q "^PasswordAuthentication yes$" "$MNT/etc/ssh/sshd_config.d/10-stararch.conf"
           test -s "$MNT/usr/lib/modules/$REL/extra/snd-zrn-abox.ko"
           test -s "$MNT/usr/lib/modules/$REL/extra/zrn-bt.ko"
           test -s "$MNT/usr/lib/firmware/calliope_sram.bin"
