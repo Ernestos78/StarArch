@@ -17,6 +17,10 @@ on:
         description: 'Optional SSH public key for user `stararch` (public key only)'
         required: false
         default: ''
+      full_apps:
+        description: 'Full Phosh/GNOME app set (settings, software, files, browser, maps, ...). false = minimal'
+        required: false
+        default: 'true'
       enable_gpu:
         description: 'Enable Mali-G72 (Panfrost) + DECON in the DTS/kernel (untested on star2lte; flash boot-s9plus.img only first)'
         required: false
@@ -96,8 +100,10 @@ jobs:
         env:
           STARARCH_BUILD_ID: ${{ inputs.build_id || github.run_id }}
           STARARCH_SSH_PUBLIC_KEY: ${{ inputs.ssh_public_key || '' }}
+          FULL_APPS_IN: ${{ inputs.full_apps }}
         run: |
           mkdir -p build
+          if [ "${FULL_APPS_IN:-true}" = false ]; then FULL_APPS=0; else FULL_APPS=1; fi
           REL=$(sed -n 's/^kernel_release=//p' build/modules-artifact/modules-metadata.txt | head -n1)
           [ -n "$REL" ] || { echo "ERROR: modules metadata has no kernel_release"; exit 1; }
           echo "kernel release for rootfs: $REL"
@@ -106,6 +112,7 @@ jobs:
             STARARCH_MODULES_DIR="$GITHUB_WORKSPACE/build/modules-artifact" \
             STARARCH_KERNEL_RELEASE="$REL" \
             STARARCH_REQUIRE_AUDIO_BT=1 \
+            STARARCH_FULL_APPS="$FULL_APPS" \
             bash scripts/build-rootfs.sh "$GITHUB_WORKSPACE/build/root.img"
           sudo chown -R "$(id -u):$(id -g)" build
 
