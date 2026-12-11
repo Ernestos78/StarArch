@@ -148,8 +148,24 @@ pacman-key --init
 pacman-key --populate archlinuxarm
 pacman -Syyu --noconfirm
 
+# Full Phosh/GNOME mobile app set (everything is optional: a name that the
+# configured Arch Linux ARM repos do not carry is skipped, not fatal).
+FULL_APPS_FLAG=$(cat /tmp/stararch-full-apps 2>/dev/null || echo 1)
+FULL_APPS=""
+if [ "$FULL_APPS_FLAG" != 0 ]; then
+	FULL_APPS="
+	gnome-text-editor nautilus gnome-calculator gnome-clocks gnome-contacts
+	gnome-calendar gnome-weather gnome-maps gnome-system-monitor gnome-disk-utility
+	gnome-characters gnome-font-viewer gnome-keyring gnome-themes-extra
+	adwaita-icon-theme loupe papers evince epiphany firefox showtime totem
+	xdg-desktop-portal xdg-desktop-portal-gnome xdg-user-dirs
+	gvfs gvfs-mtp gvfs-smb gvfs-afc flatpak
+	noto-fonts noto-fonts-emoji ttf-dejavu
+	phosh-mobile-settings feedbackd calls
+	htop nano vim git wget curl man-db bash-completion"
+fi
 OPTIONAL_PACKAGES=""
-for optional_pkg in gnome-control-center gnome-software; do
+for optional_pkg in gnome-control-center gnome-software $FULL_APPS; do
 	if pacman -Si "$optional_pkg" >/dev/null 2>&1; then
 		OPTIONAL_PACKAGES="$OPTIONAL_PACKAGES $optional_pkg"
 	else
@@ -227,6 +243,7 @@ mkdir -p /var/lib/stararch
 
 pacman -Scc --noconfirm || true
 PROV
+echo "${STARARCH_FULL_APPS:-1}" > "$R/tmp/stararch-full-apps"
 chmod +x "$R/tmp/stararch-provision.sh"
 chroot "$R" /tmp/stararch-provision.sh
 
@@ -509,7 +526,7 @@ st_gid=$(grep '^stararch:' "$R/etc/passwd" | cut -d: -f4 || echo 1000)
 chown -R "$st_uid:$st_gid" "$R/home/stararch"
 
 echo "=== clean provision script + package caches ==="
-rm -f "$R/tmp/stararch-provision.sh"
+rm -f "$R/tmp/stararch-provision.sh" "$R/tmp/stararch-full-apps"
 find "$R/var/cache/pacman/pkg" -mindepth 1 -delete 2>/dev/null || true
 find "$R/var/log" -type f -exec truncate -s0 {} + 2>/dev/null || true
 
