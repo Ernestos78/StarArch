@@ -364,7 +364,7 @@ jobs:
           text = pathlib.Path(sys.argv[1]).read_text()
           for node, child in (("pinctrl_fsys1", "pcie0_clkreq:"), ("pinctrl_peric0", "hsi2c10_bus:")):
               start = text.index(f"&{node} {{")
-              end = text.index("\\n};", start)
+              end = text.index("\n};", start)
               block = text[start:end]
               assert block.index("samsung,noirq-resume;") < block.index(child), f"{node}: property placed after subnode"
           PY
