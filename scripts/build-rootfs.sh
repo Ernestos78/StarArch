@@ -378,6 +378,39 @@ mkdir -p "$R/var/log/journal" "$R/etc/systemd/journald.conf.d"
 printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\nSyncIntervalSec=5s\n' > "$R/etc/systemd/journald.conf.d/50-stararch.conf"
 # No swap + 5.4 GiB RAM: a browser (Epiphany/Firefox) can use 2+ GiB. Compressed RAM swap.
 printf '[zram0]\nzram-size = ram / 2\ncompression-algorithm = zstd\nswap-priority = 100\n' > "$R/etc/systemd/zram-generator.conf"
+# Brown-out guard: on battery the 2.7 GHz big cores + GPU peak can reset the phone.
+# Cap every cpufreq policy above STARARCH_CPU_MAX_KHZ. Edit /etc/default/stararch-power
+# (or `systemctl disable stararch-power-limit`) to change/remove it.
+mkdir -p "$R/usr/local/sbin" "$R/etc/default"
+printf 'STARARCH_CPU_MAX_KHZ=1800000\n' > "$R/etc/default/stararch-power"
+cat > "$R/usr/local/sbin/stararch-power-limit" <<'PWR'
+#!/bin/sh
+[ -r /etc/default/stararch-power ] && . /etc/default/stararch-power
+cap="${STARARCH_CPU_MAX_KHZ:-}"
+[ -n "$cap" ] || exit 0
+for p in /sys/devices/system/cpu/cpufreq/policy*; do
+	[ -w "$p/scaling_max_freq" ] || continue
+	max=$(cat "$p/cpuinfo_max_freq" 2>/dev/null || echo 0)
+	[ "$max" -gt "$cap" ] && echo "$cap" > "$p/scaling_max_freq"
+done
+exit 0
+PWR
+chmod +x "$R/usr/local/sbin/stararch-power-limit"
+cat > "$R/etc/systemd/system/stararch-power-limit.service" <<'PWRU'
+[Unit]
+Description=StarArch CPU frequency cap (brown-out guard)
+After=sysinit.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/stararch-power-limit
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+PWRU
+mkdir -p "$R/etc/systemd/system/multi-user.target.wants"
+ln -sf /etc/systemd/system/stararch-power-limit.service "$R/etc/systemd/system/multi-user.target.wants/stararch-power-limit.service"
 # PanVK is still flagged experimental for Bifrost (G72) in Mesa: it only loads with this switch.
 mkdir -p "$R/etc/environment.d"
 printf 'PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1\n' > "$R/etc/environment.d/50-panvk.conf"
