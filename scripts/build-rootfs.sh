@@ -379,10 +379,10 @@ printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\nSyncIntervalSec=5s\n' 
 # No swap + 5.4 GiB RAM: a browser (Epiphany/Firefox) can use 2+ GiB. Compressed RAM swap.
 printf '[zram0]\nzram-size = ram / 2\ncompression-algorithm = zstd\nswap-priority = 100\n' > "$R/etc/systemd/zram-generator.conf"
 # Brown-out guard: on battery the 2.7 GHz big cores + GPU peak can reset the phone.
-# Cap every cpufreq policy above STARARCH_CPU_MAX_KHZ. Edit /etc/default/stararch-power
+# Optional: cap every cpufreq policy above STARARCH_CPU_MAX_KHZ (empty by default = no cap). Edit /etc/default/stararch-power
 # (or `systemctl disable stararch-power-limit`) to change/remove it.
 mkdir -p "$R/usr/local/sbin" "$R/etc/default"
-printf 'STARARCH_CPU_MAX_KHZ=1800000\n' > "$R/etc/default/stararch-power"
+printf '# Empty = no CPU limit (default). Set e.g. 1800000 to cap if the phone resets on battery.\nSTARARCH_CPU_MAX_KHZ=\n' > "$R/etc/default/stararch-power"
 cat > "$R/usr/local/sbin/stararch-power-limit" <<'PWR'
 #!/bin/sh
 [ -r /etc/default/stararch-power ] && . /etc/default/stararch-power
