@@ -166,7 +166,7 @@ if [ "$FULL_APPS_FLAG" != 0 ]; then
 fi
 # Vulkan (PanVK) for the Mali-G72: always requested, optional if the repo lacks it.
 VULKAN_PKGS="vulkan-panfrost vulkan-icd-loader vulkan-tools mesa-utils"
-SENSOR_PKGS="iio-sensor-proxy lm_sensors upower power-profiles-daemon gnome-settings-daemon"
+SENSOR_PKGS="iio-sensor-proxy lm_sensors upower power-profiles-daemon gnome-settings-daemon zram-generator"
 OPTIONAL_PACKAGES=""
 for optional_pkg in gnome-control-center gnome-software $VULKAN_PKGS $SENSOR_PKGS $FULL_APPS; do
 	if pacman -Si "$optional_pkg" >/dev/null 2>&1; then
@@ -376,6 +376,8 @@ ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/graphical.t
 # Persistent journal: the log of a crash/reboot on battery survives the restart.
 mkdir -p "$R/var/log/journal" "$R/etc/systemd/journald.conf.d"
 printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\nSyncIntervalSec=5s\n' > "$R/etc/systemd/journald.conf.d/50-stararch.conf"
+# No swap + 5.4 GiB RAM: a browser (Epiphany/Firefox) can use 2+ GiB. Compressed RAM swap.
+printf '[zram0]\nzram-size = ram / 2\ncompression-algorithm = zstd\nswap-priority = 100\n' > "$R/etc/systemd/zram-generator.conf"
 # PanVK is still flagged experimental for Bifrost (G72) in Mesa: it only loads with this switch.
 mkdir -p "$R/etc/environment.d"
 printf 'PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1\n' > "$R/etc/environment.d/50-panvk.conf"
