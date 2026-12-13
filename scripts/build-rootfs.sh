@@ -164,8 +164,10 @@ if [ "$FULL_APPS_FLAG" != 0 ]; then
 	phosh-mobile-settings feedbackd calls
 	htop nano vim git wget curl man-db bash-completion"
 fi
+# Vulkan (PanVK) for the Mali-G72: always requested, optional if the repo lacks it.
+VULKAN_PKGS="vulkan-panfrost vulkan-icd-loader vulkan-tools mesa-utils"
 OPTIONAL_PACKAGES=""
-for optional_pkg in gnome-control-center gnome-software $FULL_APPS; do
+for optional_pkg in gnome-control-center gnome-software $VULKAN_PKGS $FULL_APPS; do
 	if pacman -Si "$optional_pkg" >/dev/null 2>&1; then
 		OPTIONAL_PACKAGES="$OPTIONAL_PACKAGES $optional_pkg"
 	else
@@ -370,6 +372,11 @@ user = "stararch"
 CFG
 ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/display-manager.service"
 ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/graphical.target.wants/greetd.service"
+# PanVK is still flagged experimental for Bifrost (G72) in Mesa: it only loads with this switch.
+mkdir -p "$R/etc/environment.d"
+printf 'PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1\n' > "$R/etc/environment.d/50-panvk.conf"
+grep -q '^PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=' "$R/etc/environment" 2>/dev/null ||
+	printf 'PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1\n' >> "$R/etc/environment"
 ln -sf /usr/lib/systemd/system/seatd.service "$R/etc/systemd/system/multi-user.target.wants/seatd.service"
 mkdir -p "$R/etc/systemd/system/multi-user.target.wants" "$R/etc/systemd/system/getty.target.wants"
 ln -sf /usr/lib/systemd/system/NetworkManager.service "$R/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
