@@ -30,6 +30,13 @@ At boot:
 The `regulatory.db` file comes from Arch Linux ARM's `wireless-regdb` package
 (ISC licence), installed by the build. It is not stored in this repository.
 
+Sensors, GNSS, NFC and cameras need no firmware from StarArch. Sensors and
+GNSS sit behind the BCM4775 sensor hub, which needs Samsung's proprietary
+SensorHub patch and has no mainline driver; camera needs proprietary ISP
+firmware and has no mainline Exynos9810 driver. StarArch marks these as
+BLOCKED and never adds a blob. Torch, haptics and LED need board support.
+See README.md sections Sensors and Camera.
+
 ### Files expected on your phone's stock VENDOR partition
 
 | On `/vendor/firmware/` (stock) | Loaded by StarArch as |

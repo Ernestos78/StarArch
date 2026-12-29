@@ -240,7 +240,12 @@ kernel:
     - name: cellular_modem
       state: explicitly_out_of_scope
     - name: cameras_and_camera_flash
-      state: explicitly_out_of_scope
+      state: blocked_by_blob_and_no_mainline_driver
+      reason: >-
+        The Exynos9810 FIMC-IS/CSIS camera stack has no mainline driver and
+        Samsung sensor/ISP firmware is proprietary. No blob is shipped or
+        added. Flash/torch needs a LED class device; no mainline MAX77705
+        flash driver is confirmed. See README.md Camera table.
     - name: suspend_and_deep_idle
       state: known_risk
       note: Keep suspend disabled until wake sources and resume are verified.
@@ -268,13 +273,13 @@ kernel:
         also identified in a public S9+ connectivity schematic. Confirm the
         exact SM-G965F NFC controller revision and wiring before binding.
       kernel_support_to_audit: NFC_NCI_I2C_IRQ_GPIO_regulator_and_userspace_stack
-      state: hardware_present; exact_controller_binding_and_native_Linux_stack_unverified
+      state: unverified; NXP_NCI_driver_enabled; star2lte_board_node_missing
       firmware_candidate: vendor_firmware_nfc_sec_s3nrn82_firmware_bin
       firmware_policy: device-only_never_ship_blobs
       validation: controller_enumeration_and_NFC_discovery_test
     - name: GNSS_receiver
       hardware: Broadcom_BCM4775_location_and_sensor_hub
-      state: star2lte_HakiOS_record_says_GNSS_not_running; mainline_driver_not_found
+      state: blocked_by_no_mainline_driver; BCM4775_SPI_bbd_driver_not_in_mainline; gpsd_configured_but_no_device
       transport: Broadcom_binary_protocol_over_SPI_with_host_patch_at_each_power_up
       open_driver_leads:
         - Google_GPL_bbd_and_bcm_gps_spi_sources_in_downstream_kernel_trees
@@ -301,7 +306,7 @@ kernel:
         - heart_rate_and_SpO2
         - iris_scanner_sensors
         - sensor_hub_motion_coprocessor
-      state: inventory_known; exact_chip_IDs_buses_and_interrupts_need_audit
+      state: blocked_by_no_mainline_driver; sensors_are_behind_BCM4775_SSP_hub; IIO_LSM6DSX_AK8975_IIO_ST_PRESS_enabled; iio-sensor-proxy_installed; no_board_node_invented
       kernel_support: use_upstream_IIO_input_and_sensor_hub_drivers_when_exact_parts_match
       star2lte_evidence: >-
         The separate Scion star2lte record reports the BCM4775 sensor hub
@@ -311,7 +316,7 @@ kernel:
       validation: identify_each_chip_then_read_samples_through_kernel_interfaces
       note: Do_not_assume_Android_sensor_HAL_features_exist_in_mainline
     - name: fingerprint_reader
-      state: hardware_present_exact_part_and_Linux_driver_unconfirmed
+      state: blocked_by_blob; vendor_HAL_and_TrustZone_dependency; no_native_mainline_driver
       identification_lead: >-
         Samsung Android vendor trees package libsynaFpSensorTestNwd.so, which
         suggests a Synaptics-related vendor component but does not identify
@@ -327,10 +332,10 @@ kernel:
       validation: fprintd_enroll_and_verify_with_local_PAM_test_only_after_driver_review
     - name: haptics_vibration_and_buttons
       hardware_candidate: MAX77705_haptic_PWM_path_plus_physical_input_keys
-      state: verify_board_DTS_PWM_power_and_input_bindings
+      state: unverified; no_mainline_MAX77705_haptic_node; input_ff_memless_enabled
       validation: input_events_and_short_vibrator_test
     - name: notification_LED
-      state: identify_exact_LED_controller_and_DTS_node
+      state: unverified; LED_class_enabled; no_board_LED_node_yet
       validation: Linux_LED_class_brightness_and_trigger_interfaces
     - name: microSD
       hardware: hybrid_SIM_microSD_slot_on_supported_variants; up_to_400_GB_reported
