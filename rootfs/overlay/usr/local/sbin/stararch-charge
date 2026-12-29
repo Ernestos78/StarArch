@@ -1,0 +1,72 @@
+#!/bin/sh
+# Faster but temperature-guarded charging over 5 V (USB BC1.2).
+# No 9 V negotiation (AFC/PD). Settings: /etc/default/stararch-charge
+# Usage: stararch-charge [once|safe]
+SYS=${SYS:-/sys}
+CONF=${CONF:-/etc/default/stararch-charge}
+ENABLE=1
+INPUT_DCP=1500000
+CHARGE_DCP=1500000
+[ -r "$CONF" ] && . "$CONF"
+CHG=$SYS/class/power_supply/max77705-charger
+hot=0
+capped=0
+
+put() { [ -w "$1" ] && echo "$2" > "$1" 2>/dev/null; }
+
+battery_temp() { # tenths of a degree C; empty if unknown or implausible
+	for b in "$SYS"/class/power_supply/*; do
+		[ "$(cat "$b/type" 2>/dev/null)" = Battery ] || continue
+		t=$(cat "$b/temp" 2>/dev/null) || continue
+		[ "$t" -ge -200 ] 2>/dev/null && [ "$t" -le 900 ] && { echo "$t"; return; }
+	done
+}
+
+limits() { # input_uA charge_uA
+	put "$CHG/input_current_limit" "$1"
+	put "$CHG/constant_charge_current" "$2"
+}
+
+cpu_cap() { # 1 = cap, 0 = restore
+	[ "$1" = "$capped" ] && return
+	for p in "$SYS"/devices/system/cpu/cpufreq/policy*; do
+		if [ "$1" = 1 ]; then
+			cat "$p/scaling_max_freq" > "/run/stararch-freq-${p##*/}" 2>/dev/null
+			put "$p/scaling_max_freq" 1794000
+		else
+			put "$p/scaling_max_freq" "$(cat "/run/stararch-freq-${p##*/}" 2>/dev/null)"
+		fi
+	done
+	capped=$1
+}
+
+step() {
+	type=$(cat "$SYS"/bus/i2c/drivers/s9p-max77705-muic/*/charger_type 2>/dev/null)
+	t=$(battery_temp)
+	if [ -n "$t" ]; then
+		# stop at 45 C or 0 C, resume below 42 C
+		if [ "$t" -ge 450 ] || [ "$t" -le 0 ]; then hot=1
+		elif [ "$t" -lt 420 ]; then hot=0; fi
+		if [ "$t" -ge 430 ]; then cpu_cap 1
+		elif [ "$t" -lt 400 ]; then cpu_cap 0; fi
+	fi
+	if [ "$hot" = 1 ]; then
+		put "$CHG/charge_behaviour" inhibit-charge
+		return
+	fi
+	put "$CHG/charge_behaviour" auto
+	case "$type" in
+	dcp)
+		if [ -z "$t" ] || [ "$t" -ge 400 ]; then limits 1500000 1000000
+		else limits "$INPUT_DCP" "$CHARGE_DCP"; fi ;;
+	cdp) limits 1500000 1000000 ;;
+	*) limits 500000 450000 ;;
+	esac
+}
+
+case "${1:-}" in
+safe) limits 500000 450000; exit 0 ;;
+esac
+[ "$ENABLE" = 1 ] || exit 0
+if [ "${1:-}" = once ]; then step; exit 0; fi
+while :; do step; sleep 10; done
