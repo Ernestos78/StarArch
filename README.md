@@ -3,6 +3,7 @@
 <p align="center"><b>Real Arch Linux ARM on the Samsung Galaxy S9+.</b><br>
 Mainline Linux kernel, Phosh mobile shell, no Android userspace.</p>
 <p align="center"><code>SM-G965F</code> · <code>star2lte</code> · <code>Exynos 9810</code> · experimental</p>
+<p align="center"><a href="../../actions/workflows/stararch-build.yml"><img src="../../actions/workflows/stararch-build.yml/badge.svg?branch=stararch-mainline" alt="build status"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0-blue" alt="GPL-2.0"></a></p>
 
 ## <img src="assets/icons/open-source.svg" width="28" align="center" alt=""> Purpose
 
@@ -78,6 +79,10 @@ Fork the repository, open **Actions**, run **stararch-build**. Optional inputs i
 ## <img src="assets/icons/wifi.svg" width="28" align="center" alt=""> Contributing
 
 Test reports from real SM-G965F phones are the most useful help. Open an issue with the build you flashed, what worked, and `dmesg` / `journalctl -b` output (remove Wi-Fi names, passwords and other personal data first).
+
+## Project
+
+[Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## Credits
 

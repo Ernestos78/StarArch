@@ -1,0 +1,18 @@
+name: Hardware test report
+description: Tell us what works on your phone
+labels: [testing]
+body:
+  - type: input
+    attributes: { label: Model, placeholder: SM-G965F }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Build (GitHub Actions run or build ID) }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: What works and what does not }
+    validations: { required: true }
+  - type: textarea
+    attributes:
+      label: stararch-doctor output
+      description: Remove Wi-Fi names, passwords, MAC addresses and personal data first.
+      render: text
