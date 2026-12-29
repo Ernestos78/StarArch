@@ -99,6 +99,11 @@ WRITES ONLY:
   boot-s9plus.img -> /dev/block/by-name/BOOT        (uniLoader Samsung boot)
   root.img.xz     -> xz -dc | raw ext4 -> /dev/block/by-name/USERDATA
 
+REQUIRES the stock VENDOR partition: StarArch mounts it read-only at /vendor
+at boot and loads Wi-Fi, Bluetooth and ABOX DSP firmware from it. The installer
+checks VENDOR and stops if it is missing. It NEVER writes VENDOR, MODEM, EFS or
+PERSIST. No firmware blobs are shipped in this package.
+
 USERDATA (all existing data + OS) IS ERASED. Root image written first + verified;
 then BOOT. On any partial write/failure: remain in TWRP; reinstall complete known-good
 BOOT + USERDATA pair, or restore full backup. If BOOT was already written but USERDATA
@@ -148,7 +153,10 @@ cat > "$PKG_DIR_ABS/build-metadata.json" <<JSON
   "boot_image_size": $BOOT_SIZE,
   "boot_partition_capacity_bytes_reference": $BOOT_PARTITION_BYTES,
   "partitions_written": ["BOOT", "USERDATA"],
-  "partitions_prohibited": ["RECOVERY","EFS","CPEFS","MODEM","RADIO","VENDOR","SYSTEM","BOOTLOADER","PIT","all_unlisted"],
+  "partitions_prohibited": ["RECOVERY","EFS","CPEFS","MODEM","RADIO","VENDOR","SYSTEM","BOOTLOADER","PIT","PERSIST","all_unlisted"],
+  "vendor_required": true,
+  "firmware_blobs_shipped": false,
+  "firmware_source": "phone stock VENDOR partition, mounted read-only at /vendor at boot",
   "userdata_erased": true,
   "zip_format": "ZIP32 no Zip64 no splits",
   "zip_compression": "stored (no outer deflate on payloads)",

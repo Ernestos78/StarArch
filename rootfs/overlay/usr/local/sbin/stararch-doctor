@@ -37,8 +37,14 @@ if command -v rfkill >/dev/null 2>&1; then rfkill list || true; fi
 echo
 echo "=== Kernel drivers and firmware ==="
 grep -E '(^| )(brcmfmac|brcmutil|pcie-exynos9810|cfg80211)( |$)' /proc/modules 2>/dev/null || true
-for f in /usr/lib/firmware/brcm/brcmfmac4361-pcie.bin /usr/lib/firmware/brcm/brcmfmac4361-pcie.txt /usr/lib/firmware/brcm/brcmfmac4361-pcie.clm_blob; do
-    [ -s "$f" ] && echo "present: $f" || echo "missing: $f"
+if mountpoint -q /vendor 2>/dev/null; then
+    echo "VENDOR mounted read-only at /vendor (firmware source)"
+    echo "  source files: $(ls /vendor/firmware 2>/dev/null | tr '\n' ' ')"
+else
+    echo "VENDOR NOT mounted: WiFi/BT/DSP firmware not loaded. Restore stock VENDOR. See firmware/README.md"
+fi
+for f in /usr/lib/firmware/brcm/brcmfmac4361-pcie.bin /usr/lib/firmware/brcm/brcmfmac4361-pcie.txt /usr/lib/firmware/brcm/brcmfmac4361-pcie.clm_blob /usr/lib/firmware/brcm/BCM4361B2.hcd /usr/lib/firmware/calliope_sram.bin; do
+    if [ -s "$f" ]; then echo "present: $f -> $(readlink -f "$f" 2>/dev/null)"; else echo "missing: $f"; fi
 done
 dmesg 2>/dev/null | grep -Ei 'pcie|brcm|bcm4361|wlan|firmware|cfg80211' | tail -n 100 || true
 
@@ -57,6 +63,7 @@ command -v gnome-control-center 2>/dev/null || echo "optional GNOME Settings app
 echo
 echo "=== Feature summary ==="
 check() { if sh -c "$2" >/dev/null 2>&1; then echo "OK    $1"; else echo "FAIL  $1"; fi; }
+check "VENDOR partition mounted" 'mountpoint -q /vendor'
 check "Wi-Fi interface"        'test -e /sys/class/net/wlan0'
 check "USB network 172.16.42.1" 'ip -4 addr show usb0 | grep -q 172.16.42.1'
 check "Bluetooth controller"   'ls /sys/class/bluetooth/hci*'

@@ -37,6 +37,89 @@ arg() {
 	sed -n "s/.*[ ]*$1=\([^ ]*\).*/\1/p" /proc/cmdline 2>/dev/null | head -n 1
 }
 
+VENDOR_MISSING_MSG='VENDOR not found - WiFi/BT/DSP firmware not loaded. Restore stock VENDOR. See firmware/README.md'
+
+pick_fw() {
+	# pick_fw <candidate>...: print the first non-empty file, fail if none
+	for p in "$@"; do
+		if [ -s "$p" ]; then
+			printf '%s\n' "$p"
+			return 0
+		fi
+	done
+	return 1
+}
+
+link_fw() {
+	# link_fw <link-path> <target>; no-op for an empty target
+	[ -n "$2" ] || return 0
+	mkdir -p "$(dirname "$1")" 2>/dev/null || true
+	ln -sfn "$2" "$1" 2>/dev/null || ln -sf "$2" "$1" 2>/dev/null || true
+}
+
+setup_vendor_firmware() {
+	# Link the phone's own firmware from /vendor/firmware into /lib/firmware
+	# (usr/lib/firmware on usrmerged Arch) before switch_root. The stock NVRAM
+	# file has CRLF line endings, which brcmfmac rejects: make a LF copy in
+	# RAM (/run/stararch-firmware) and link that. No blob is shipped.
+	V=/newroot/vendor/firmware
+	FW=/newroot/usr/lib/firmware
+	BRCM=$FW/brcm
+	mkdir -p "$BRCM" /run/stararch-firmware
+	fw_missing=""
+
+	WIFI_BIN=$(pick_fw "$V/bcmdhd_sta.bin_b2" "$V/brcmfmac4361-pcie.bin" \
+		"$V/brcm/brcmfmac4361-pcie.bin" "$V/brcm/brcmfmac4361b2-pcie.bin" || true)
+	WIFI_NVRAM=$(pick_fw "$V/nvram.txt_r02a_b2" "$V/nvram.txt_r02b_b2" \
+		"$V/nvram.txt_murata_r041_b2" "$V/nvram.txt" \
+		"$V/brcmfmac4361-pcie.txt" "$V/brcm/brcmfmac4361-pcie.txt" || true)
+	WIFI_CLM=$(pick_fw "$V/bcmdhd_clm.blob" "$V/brcmfmac4361-pcie.clm_blob" \
+		"$V/brcm/brcmfmac4361-pcie.clm_blob" || true)
+	BT_HCD=$(pick_fw "$V/bcm4361B2_semco.hcd" "$V/bcm4361B2_murata.hcd" \
+		"$V/brcm/BCM4361B2.hcd" "$V/BCM4361B2.hcd" || true)
+
+	if [ -n "$WIFI_BIN" ]; then
+		link_fw "$BRCM/brcmfmac4361-pcie.bin" "$WIFI_BIN"
+		link_fw "$BRCM/brcmfmac4361b2-pcie.bin" "$WIFI_BIN"
+	else
+		fw_missing="$fw_missing bcmdhd_sta.bin_b2"
+	fi
+	if [ -n "$WIFI_NVRAM" ]; then
+		tr -d '\r' < "$WIFI_NVRAM" > /run/stararch-firmware/brcmfmac4361-pcie.txt 2>/dev/null || true
+		if [ -s /run/stararch-firmware/brcmfmac4361-pcie.txt ]; then
+			link_fw "$BRCM/brcmfmac4361-pcie.txt" /run/stararch-firmware/brcmfmac4361-pcie.txt
+			link_fw "$BRCM/brcmfmac4361b2-pcie.txt" /run/stararch-firmware/brcmfmac4361-pcie.txt
+		fi
+	else
+		fw_missing="$fw_missing nvram.txt_r02a_b2"
+	fi
+	if [ -n "$WIFI_CLM" ]; then
+		link_fw "$BRCM/brcmfmac4361-pcie.clm_blob" "$WIFI_CLM"
+		link_fw "$BRCM/brcmfmac4361b2-pcie.clm_blob" "$WIFI_CLM"
+	else
+		fw_missing="$fw_missing bcmdhd_clm.blob"
+	fi
+	if [ -n "$BT_HCD" ]; then
+		for n in BCM4361B2.hcd BCM.hcd 'BCM.samsung,star2lte.hcd' 'BCM.samsung,starlte.hcd'; do
+			link_fw "$BRCM/$n" "$BT_HCD"
+		done
+	else
+		fw_missing="$fw_missing bcm4361B2_semco.hcd"
+	fi
+	for n in sram iva dram; do
+		if [ -s "$V/calliope_$n.bin" ]; then
+			link_fw "$FW/calliope_$n.bin" "$V/calliope_$n.bin"
+		else
+			fw_missing="$fw_missing calliope_$n.bin"
+		fi
+	done
+	if [ -n "$fw_missing" ]; then
+		log "VENDOR firmware files missing:$fw_missing"
+	else
+		log "VENDOR firmware linked for WiFi, Bluetooth and ABOX DSP"
+	fi
+}
+
 rescue() {
 	reason="$1"
 	log "RESCUE: $reason"
@@ -113,6 +196,36 @@ fi
 
 # print marker for logs
 log "/etc/stararch-release: $(head -n 3 /newroot/etc/stararch-release 2>/dev/null | tr '\n' ';')"
+
+# --- VENDOR partition: firmware source, read-only, optional -------------------
+# StarArch ships no firmware blobs. Wi-Fi, Bluetooth and ABOX DSP firmware is
+# read from the phone's own stock VENDOR partition. If VENDOR is missing, boot
+# continues with a clear log message and no Wi-Fi/BT/DSP firmware.
+vendor=""
+for u in /sys/class/block/*/uevent; do
+	[ -f "$u" ] || continue
+	if grep -qx 'PARTNAME=VENDOR' "$u"; then
+		dev=$(sed -n 's/^DEVNAME=//p' "$u" | head -n 1)
+		if [ -n "$dev" ]; then
+			vendor=/dev/$dev
+			break
+		fi
+	fi
+done
+if [ -n "$vendor" ]; then
+	mkdir -p /newroot/vendor
+	if mount -t ext4 -o ro,noatime "$vendor" /newroot/vendor; then
+		log "VENDOR found: $vendor, mounted read-only at /vendor"
+		setup_vendor_firmware
+	else
+		log "WARNING: could not mount VENDOR $vendor read-only (continuing)"
+		log "$VENDOR_MISSING_MSG"
+		rmdir /newroot/vendor 2>/dev/null || true
+	fi
+else
+	log "WARNING: no block device with GPT PARTNAME=VENDOR (continuing)"
+	log "$VENDOR_MISSING_MSG"
+fi
 
 # --- hand off -----------------------------------------------------------------
 mkdir -p /newroot/proc /newroot/sys /newroot/dev /newroot/run /newroot/tmp

@@ -34,9 +34,10 @@
  * as a latched pulse bit in ELBI IRQ_PULSE (bit 2*n for INTn), which the
  * chained handler clears and dispatches through a small INTx domain.
  *
- * Firmware (brcmfmac4361-pcie.bin/.txt/.clm_blob) is built into the
- * kernel image, so the driver can be built in and probe before the
- * rootfs is mounted.
+ * Wi-Fi firmware (brcmfmac4361-pcie.bin/.txt/.clm_blob) is not embedded in
+ * the kernel image. brcmfmac is a module and loads it from the phone's own
+ * VENDOR partition (mounted read-only at /vendor) after the initramfs has
+ * linked the firmware into /lib/firmware.
  */
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>

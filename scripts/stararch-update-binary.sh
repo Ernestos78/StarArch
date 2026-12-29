@@ -9,7 +9,10 @@
 # FULL package: REPLACES USERDATA. All existing user data + OS on USERDATA is
 # erased. Only BOOT + USERDATA may ever be written. NEVER touches:
 #   RECOVERY (TWRP), EFS, CPEFS, MODEM, RADIO, VENDOR, SYSTEM, BOOTLOADER,
-#   partition table (PIT), and all unlisted partitions. No auto reboot.
+#   PERSIST, partition table (PIT), and all unlisted partitions. No auto reboot.
+# REQUIRES the stock VENDOR partition: StarArch mounts it read-only at /vendor
+# at boot and loads Wi-Fi/BT/DSP firmware from it. The install aborts if
+# VENDOR is missing; VENDOR itself is never written.
 #
 # Preflight (ALL checks complete BEFORE any write; stop on first error):
 #   device=star2lte + SM-G965F; BOOT/USERDATA by-name; GPT PARTNAME match;
@@ -121,6 +124,22 @@ prohibited_aliases_clear() {
 			fi
 		fi
 	done
+}
+
+check_vendor() {
+	# Stock VENDOR must be present: it is the read-only source of the phone's
+	# Wi-Fi/BT/DSP firmware. This installer never writes VENDOR.
+	if [ ! -e "$BYNAME/VENDOR" ]; then
+		fail "VENDOR partition missing: StarArch needs the stock VENDOR partition for WiFi/BT/DSP firmware. This installer never writes VENDOR; restore stock firmware first."
+	fi
+	if [ "$TEST_MODE" != 1 ]; then
+		v_real=$(real_path "$BYNAME/VENDOR")
+		[ -b "$v_real" ] || fail "VENDOR is not a block device: $BYNAME/VENDOR"
+		v_name=$(partname_of "$BYNAME/VENDOR")
+		[ "$v_name" = "VENDOR" ] || fail "GPT PARTNAME for $BYNAME/VENDOR is '$v_name', expected VENDOR"
+		[ "$v_real" != "$BOOT_REAL" ] || fail "VENDOR resolves to BOOT device"
+		[ "$v_real" != "$USER_REAL" ] || fail "VENDOR resolves to USERDATA device"
+	fi
 }
 
 check_target() {
@@ -300,6 +319,7 @@ check_metadata() {
 ui_print "==============================================="
 ui_print " StarArch star2lte (SM-G965F) TWRP package"
 ui_print " WRITES ONLY: BOOT + USERDATA"
+ui_print " REQUIRES stock VENDOR (kept, never written; WiFi/BT/DSP firmware source)"
 ui_print " USERDATA WILL BE ERASED; TWRP + EFS + backups kept"
 ui_print " BOOT gets boot-s9plus.img (uniLoader + mainline + star2lte)"
 ui_print " root.img.xz -> xz -dc | raw ext4 -> USERDATA"
@@ -376,6 +396,9 @@ if [ -e "$BYNAME/RECOVERY" ]; then
 fi
 prohibited_aliases_clear "$BOOT_REAL"
 prohibited_aliases_clear "$USER_REAL"
+
+# stock VENDOR must exist (read-only firmware source, never written)
+check_vendor
 
 # package source + unmount
 check_source_not_on_userdata

@@ -171,16 +171,12 @@ cfg --set-val CMA_SIZE_MBYTES 128
 	# stock DT use-msi = "false"), so PCI_MSI stays off and the endpoint runs
 	# on INTA through the root complex's INTx domain.
 	#
-	# WLAN=1 builds everything in and embeds the firmware into the Image
-	# (EXTRA_FIRMWARE), so the driver probes before the rootfs is mounted and
-	# needs nothing from it. The files are the phone's own, renamed the way
-	# brcmfmac asks for them: bcmdhd_sta.bin_b2 -> brcmfmac4361-pcie.bin,
-	# nvram.txt_r02a_b2 -> .txt, bcmdhd_clm.blob -> .clm_blob. Copied under
-	# $BUILD because the kernel's firmware Makefile cannot take a directory
-	# with a space in it.
+	# StarArch ships no firmware. WLAN=1 builds the PCIe host controller in and
+	# brcmfmac as a module, so it probes after the initramfs mounts VENDOR
+	# read-only and links /vendor/firmware into /lib/firmware.
 	cfg --set-str EXTRA_FIRMWARE ""
 	if [ -n "${WLAN:-}" ]; then
-		echo "WLAN=$WLAN: PCIe RC for the BCM4361 plus brcmfmac"
+		echo "WLAN=$WLAN: PCIe RC for the BCM4361 plus brcmfmac (firmware from VENDOR)"
 		sed -i 's|status = "disabled"; /\* WLAN-STATUS \*/|status = "okay"; /* WLAN-STATUS */|' \
 			arch/arm64/boot/dts/exynos/exynos9810-star2lte.dts
 		grep -n 'WLAN-STATUS' arch/arm64/boot/dts/exynos/exynos9810-star2lte.dts
@@ -190,30 +186,13 @@ cfg --set-val CMA_SIZE_MBYTES 128
 		cfg --enable PCIE_DW_HOST
 		cfg --enable WLAN
 		cfg --enable WIRELESS
-		if [ "$WLAN" = m ]; then
-			echo "WLAN=m: host controller and brcmfmac as modules (loaded by hand over SSH)"
-			cfg --module PCIE_EXYNOS9810
-			cfg --module CFG80211
-			cfg --module BRCMUTIL
-			cfg --module BRCMFMAC
-		else
-			cfg --enable PCIE_EXYNOS9810
-			cfg --enable CFG80211
-			cfg --enable BRCMUTIL
-			cfg --enable BRCMFMAC
-			FWDIR="$BUILD/firmware"
-			mkdir -p "$FWDIR/brcm"
-			cp "$PROJ/firmware/bcmdhd_sta.bin_b2" "$FWDIR/brcm/brcmfmac4361-pcie.bin"
-			cp "$PROJ/firmware/nvram.txt_r02a_b2" "$FWDIR/brcm/brcmfmac4361-pcie.txt"
-			cp "$PROJ/firmware/bcmdhd_clm.blob" "$FWDIR/brcm/brcmfmac4361-pcie.clm_blob"
-			sed -i 's/\r$//' "$FWDIR/brcm/brcmfmac4361-pcie.txt"
-			# wireless-regdb (kernel.org, signed by sforshee whose key the
-			# kernel carries), so 5 GHz channels follow the country code
-			cp "$PROJ/firmware/regulatory.db" "$PROJ/firmware/regulatory.db.p7s" "$FWDIR/"
-			cfg --set-str EXTRA_FIRMWARE_DIR "$FWDIR"
-			cfg --set-str EXTRA_FIRMWARE "brcm/brcmfmac4361-pcie.bin brcm/brcmfmac4361-pcie.txt brcm/brcmfmac4361-pcie.clm_blob regulatory.db regulatory.db.p7s"
-		fi
+		cfg --enable PCIE_EXYNOS9810
+		cfg --enable CFG80211
+		cfg --enable BRCMUTIL
+		cfg --module BRCMFMAC
 		cfg --enable BRCMFMAC_PCIE
+		cfg --disable BRCMFMAC_SDIO
+		cfg --disable BRCMFMAC_USB
 	fi
 cfg --enable SCSI
 cfg --enable BLK_DEV_SD

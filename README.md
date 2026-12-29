@@ -44,7 +44,8 @@ Samsung bootloader -> uniLoader -> Linux 7.1 (mainline + star2lte support)
 | Boot shim | [uniLoader](https://github.com/ivoszbg/uniLoader) |
 | Root filesystem | Arch Linux ARM (aarch64), systemd, NetworkManager, OpenSSH |
 | Interface | Phosh, Phoc, squeekboard |
-| Installer | TWRP flashable zip, writes only BOOT and USERDATA |
+| Installer | TWRP flashable zip, writes only BOOT and USERDATA; aborts if VENDOR is missing |
+| Firmware | No blobs shipped. Loaded read-only from the phone's stock VENDOR partition at `/vendor` at boot (Wi-Fi, Bluetooth, ABOX DSP). Without VENDOR, Wi-Fi/BT audio do not work |
 
 ## <img src="assets/icons/download.svg" width="28" align="center" alt=""> Install
 
@@ -56,7 +57,11 @@ Samsung bootloader -> uniLoader -> Linux 7.1 (mainline + star2lte support)
 3. Unzip the download and copy `StarArch-star2lte-TWRP.zip` to a microSD card or USB OTG drive (internal storage gets erased).
 4. In TWRP choose **Install**, select the zip, then reboot.
 
-The installer checks the device model and verifies what it writes.
+The installer checks the device model and verifies what it writes. It never
+writes `VENDOR`, `MODEM`, `EFS` or `PERSIST`. StarArch needs the stock `VENDOR`
+partition: it is mounted read-only at `/vendor` and the Wi-Fi, Bluetooth and
+audio DSP firmware load from it at runtime. **No firmware blobs are shipped in
+this repository.** If `VENDOR` is missing, the installer stops with an error.
 
 ## <img src="assets/icons/terminal.svg" width="28" align="center" alt=""> First login
 
@@ -74,7 +79,7 @@ Fork the repository, open **Actions**, run **stararch-build**. Optional inputs i
 | `rootfs/` | files added to the root filesystem |
 | `scripts/` | build and packaging scripts |
 | `third_party/` | vendored board support |
-| `firmware/` | device firmware blobs (proprietary) |
+| `firmware/` | firmware loading notes (no blobs shipped; loaded from the phone's VENDOR partition) |
 
 ## <img src="assets/icons/wifi.svg" width="28" align="center" alt=""> Contributing
 
@@ -90,4 +95,12 @@ Board support comes from the [star2lte mainline port](https://github.com/SheroAb
 
 ## License
 
-The project's own code is **GPL-2.0-only**, see [LICENSE](LICENSE). Firmware blobs are **not** covered, see [NOTICE.md](NOTICE.md). StarArch is not affiliated with Samsung or Arch Linux.
+| Part | Licence |
+|---|---|
+| StarArch's own code (scripts, workflows, initramfs, rootfs overlay, docs, artwork) | GPL-2.0-only |
+| Kernel patches and vendored board support (`kernel/`, `third_party/`) | GPL-2.0 (per-file as listed in [THIRD-PARTY.md](third_party/s9plus/THIRD-PARTY.md)) |
+| Device firmware (Wi-Fi, Bluetooth, ABOX DSP) | Proprietary. Loaded from the phone's own `VENDOR` partition at runtime. **Not shipped** in this repository. |
+| `regulatory.db` | From the distro package `wireless-regdb` (ISC), installed at build time. Not vendored here. |
+
+See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). The GPL does not cover
+firmware. StarArch is not affiliated with Samsung or Arch Linux.

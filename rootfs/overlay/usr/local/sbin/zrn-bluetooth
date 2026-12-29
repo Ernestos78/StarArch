@@ -1,8 +1,10 @@
 #!/bin/sh
 # StarArch Bluetooth: zrn-bt.ko powers the BCM4361's Bluetooth side and brings
 # up UART_BT (ttySAC0); btattach then hands the UART to the kernel's Broadcom
-# HCI driver, which loads brcm/BCM.samsung,star2lte.hcd (also installed as
-# BCM4361B2.hcd). Runs for as long as Bluetooth is attached.
+# HCI driver, which loads brcm/BCM.samsung,star2lte.hcd (also linked as
+# BCM4361B2.hcd and BCM.hcd). Those links point at the phone's own
+# /vendor/firmware/bcm4361B2_semco.hcd (created at boot; no blob is shipped).
+# Runs for as long as Bluetooth is attached.
 set -e
 modprobe i2c-algo-bit 2>/dev/null || true
 modprobe i2c-gpio 2>/dev/null || true

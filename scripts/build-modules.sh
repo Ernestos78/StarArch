@@ -188,6 +188,21 @@ echo "=== build dwmmc2 (Exynos) ==="
 make -s -j"$(nproc)" -C "$SRC" O="$MMC" M="$SRC/drivers/mmc/host" MO="$MMC_HOST" \
 	KBUILD_EXTRA_SYMBOLS="$MMC_EXTRA" modules
 
+# ------------------------------------------------------------------ wifi -----
+# brcmfmac is a module (CONFIG_BRCMFMAC=m, built by build-kernel.sh --wlan):
+# it probes after the initramfs has mounted VENDOR read-only and linked the
+# phone's own firmware into /lib/firmware. Nothing is embedded in the Image.
+WIFI_KO_DIR=$KOUT/drivers/net/wireless/broadcom/brcm80211/brcmfmac
+BRCMUTIL_KO=$KOUT/drivers/net/wireless/broadcom/brcm80211/brcmutil/brcmutil.ko
+WIFI_MODULES=""
+if grep -qx 'CONFIG_BRCMFMAC=m' "$KOUT/.config"; then
+	[ -s "$WIFI_KO_DIR/brcmfmac.ko" ] || { echo "missing $WIFI_KO_DIR/brcmfmac.ko (build-kernel.sh must build modules with --wlan)" >&2; exit 1; }
+	[ -s "$BRCMUTIL_KO" ] || { echo "missing $BRCMUTIL_KO" >&2; exit 1; }
+	WIFI_MODULES=$(find "$WIFI_KO_DIR" -name 'brcmfmac*.ko' -size +0 -print | sort)
+	WIFI_MODULES="$BRCMUTIL_KO $WIFI_MODULES"
+	[ -n "$WIFI_MODULES" ] || { echo "no brcmfmac modules found in $WIFI_KO_DIR" >&2; exit 1; }
+fi
+
 # --------------------------------------------------------------- stage ------
 MODREL=$OUT/lib/modules/$REL
 rm -rf "$OUT"
@@ -233,6 +248,12 @@ copy_ko "$MMC/drivers/mmc/host/dw_mmc.ko" yes
 copy_ko "$MMC/drivers/mmc/host/dw_mmc-pltfm.ko" yes
 copy_ko "$MMC/drivers/mmc/host/dw_mmc-exynos.ko" yes
 
+if [ -n "$WIFI_MODULES" ]; then
+	for ko in $WIFI_MODULES; do
+		cp "$ko" "$MODREL/extra/"
+	done
+fi
+
 # Remove build products accidentally left in the source directory.
 rm -f "$ROOT/third_party/audio/driver/snd-zrn-abox.ko" \
 	"$ROOT/third_party/bluetooth/driver/zrn-bt.ko" \
@@ -249,6 +270,10 @@ depmod -b "$OUT" "$REL"
 for m in snd-zrn-abox.ko zrn-bt.ko bluetooth.ko hci_uart.ko btbcm.ko snd-pcm.ko dw_mmc-exynos.ko; do
 	[ -s "$MODREL/extra/$m" ] || { echo "missing module $m" >&2; exit 1; }
 done
+if [ -n "$WIFI_MODULES" ]; then
+	[ -s "$MODREL/extra/brcmutil.ko" ] || { echo "missing module brcmutil.ko" >&2; exit 1; }
+	[ -s "$MODREL/extra/brcmfmac.ko" ] || { echo "missing module brcmfmac.ko" >&2; exit 1; }
+fi
 vermagic=$(modinfo -F vermagic "$MODREL/extra/snd-zrn-abox.ko" 2>/dev/null | awk '{print $1}')
 [ "$vermagic" = "$REL" ] || { echo "vermagic mismatch: module=$vermagic kernel=$REL" >&2; exit 1; }
 
@@ -257,6 +282,7 @@ vermagic=$(modinfo -F vermagic "$MODREL/extra/snd-zrn-abox.ko" 2>/dev/null | awk
 	echo "kernel_vermagic=$vermagic"
 	echo "modules_dir=$MODREL"
 	echo "module_count=$(find "$MODREL/extra" -name '*.ko' | wc -l)"
+	echo "wifi_modules=$(find "$MODREL/extra" -maxdepth 1 \( -name 'brcmfmac*.ko' -o -name 'brcmutil.ko' \) -printf '%f ' 2>/dev/null)"
 	echo "snd_zrn_abox_sha256=$(sha256sum "$MODREL/extra/snd-zrn-abox.ko" | cut -d' ' -f1)"
 	echo "zrn_bt_sha256=$(sha256sum "$MODREL/extra/zrn-bt.ko" | cut -d' ' -f1)"
 	echo "dw_mmc_exynos_sha256=$(sha256sum "$MODREL/extra/dw_mmc-exynos.ko" | cut -d' ' -f1)"

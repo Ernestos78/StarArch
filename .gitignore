@@ -16,3 +16,16 @@ __pycache__/
 # local only
 /notes/
 /local/
+
+# proprietary firmware blobs: NEVER commit these. StarArch loads firmware
+# read-only from the phone's own VENDOR partition at boot.
+*.bin
+*.bin_*
+*.hcd
+*.blob
+*.fw
+nvram.txt
+nvram.txt_*
+firmware/star2lte/*
+!firmware/star2lte/README.md
+!firmware/star2lte/.gitkeep

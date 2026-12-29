@@ -1,8 +1,8 @@
 [Unit]
 Description=StarArch Bluetooth (BCM4361 on UART_BT)
-After=local-fs.target systemd-modules-load.service
+After=local-fs.target systemd-modules-load.service stararch-firmware.service
 Before=bluetooth.service
-Wants=zrn-bluetooth-addr.service
+Wants=zrn-bluetooth-addr.service stararch-firmware.service
 
 [Service]
 Type=simple

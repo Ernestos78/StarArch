@@ -1,0 +1,82 @@
+name: firmware policy
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware-policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Fail if proprietary firmware blobs exist in firmware/ or third_party/
+        run: |
+          set -euo pipefail
+          bad=$(find firmware third_party -type f \
+            \( -iname '*.bin' -o -iname '*.bin_*' -o -iname '*.hcd' -o -iname '*.blob' -o -iname '*.fw' \) \
+            -print)
+          if [ -n "$bad" ]; then
+            echo "ERROR: firmware blobs must not be in this repository:"
+            echo "$bad"
+            exit 1
+          fi
+          bad2=$(git ls-files | grep -Ei '\.(bin|hcd|blob|fw)$|\.bin_|(^|/)nvram\.txt' || true)
+          if [ -n "$bad2" ]; then
+            echo "ERROR: tracked firmware file:"
+            echo "$bad2"
+            exit 1
+          fi
+          echo "OK: no firmware blobs in firmware/ or third_party/."
+
+      - name: firmware/README.md must say firmware is not shipped and comes from VENDOR
+        run: |
+          set -euo pipefail
+          test -s firmware/README.md
+          grep -Fq 'not shipped' firmware/README.md || {
+            echo 'ERROR: firmware/README.md must contain the words "not shipped"'
+            exit 1
+          }
+          grep -Fq 'VENDOR' firmware/README.md || {
+            echo 'ERROR: firmware/README.md must contain the word "VENDOR"'
+            exit 1
+          }
+          echo "OK: firmware/README.md states the policy."
+
+      - name: Fail on unlicensed firmware redistribution claims
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          # Split so this workflow file does not match itself.
+          needle = "redistributed as " + "shipped"
+          licence_re = re.compile(
+              r"SPDX-License-Identifier:\s*\S+|^\s*licen[cs]e:\s*(ISC|MIT|BSD|Apache|GPL)",
+              re.IGNORECASE | re.MULTILINE,
+          )
+          bad = []
+          for path in Path(".").rglob("*"):
+              if not path.is_file() or ".git" in path.parts:
+                  continue
+              try:
+                  text = path.read_text(encoding="utf-8")
+              except (UnicodeDecodeError, OSError):
+                  continue
+              if needle in text and not licence_re.search(text):
+                  bad.append(str(path))
+          if bad:
+              print("ERROR: file claims firmware redistribution without a real licence:")
+              for name in bad:
+                  print(" ", name)
+              sys.exit(1)
+          print("OK: no unlicensed redistribution claims.")
+          PY

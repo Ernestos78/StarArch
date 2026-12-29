@@ -14,8 +14,8 @@
 #                                rails have to be power-cycled to answer)
 #     --gpu                      Mali-G72 through Panfrost (implies --acpm)
 #     --decon                    DECON scanout instead of the bootloader framebuffer
-#     --wlan                     BCM4361 over the PCIe root complex, with this
-#                                phone's own firmware from firmware/
+#     --wlan                     BCM4361 over the PCIe root complex; brcmfmac is
+#                                a module and loads firmware from VENDOR at boot
 #     --pm-debug                 suspend stage tests and device PM diagnostics
 #     --lockup                   soft/hard lockup detectors that panic (backtrace in ramoops)
 #     --cmdline "..."            extra kernel command line (zboot.rescue=1 ...)
@@ -291,27 +291,13 @@ if [ -n "$DECON" ]; then
 else
 	cfg --disable DRM_S9P_DECON
 fi
+# Firmware is never embedded in the kernel: StarArch loads Wi-Fi, Bluetooth
+# and ABOX DSP firmware read-only from the phone's stock VENDOR partition at
+# boot (see firmware/README.md). WLAN=1 builds the PCIe root complex in and
+# brcmfmac as a module, so it probes after the initramfs has mounted VENDOR
+# and linked the phone's own firmware into /lib/firmware.
+cfg --set-str EXTRA_FIRMWARE ""
 if [ -n "$WLAN" ]; then
-	# The firmware is this phone's own, out of its VENDOR partition, renamed
-	# the way brcmfmac asks for it. Prefer firmware/star2lte/ when the S9+
-	# stock files are present (calliope DSP firmware is handled in the
-	# rootfs); otherwise fall back to the S9 files and say so.
-	FWROOT=$ROOT/firmware
-	[ -d "$ROOT/firmware/star2lte" ] && FWROOT=$ROOT/firmware/star2lte
-	WLAN_NVRAM=nvram.txt_r02a_b2
-	if [ -s "$FWROOT/nvram.txt" ]; then
-		WLAN_NVRAM=nvram.txt
-	elif [ -s "$FWROOT/nvram.txt_r02a_b2" ]; then
-		WLAN_NVRAM=nvram.txt_r02a_b2
-	elif [ -s "$ROOT/firmware/nvram.txt" ]; then
-		WLAN_NVRAM=nvram.txt
-	fi
-	[ -s "$FWROOT/bcmdhd_sta.bin_b2" ] || { echo "missing $FWROOT/bcmdhd_sta.bin_b2" >&2; exit 1; }
-	[ -s "$FWROOT/$WLAN_NVRAM" ] || { echo "missing $FWROOT/$WLAN_NVRAM" >&2; exit 1; }
-	[ -s "$FWROOT/bcmdhd_clm.blob" ] || { echo "missing $FWROOT/bcmdhd_clm.blob" >&2; exit 1; }
-	if [ "$FWROOT" = "$ROOT/firmware" ]; then
-		echo "WARNING: using S9 Wi-Fi NVRAM; put S9+ stock files in firmware/star2lte/ for correct calibration" >&2
-	fi
 	cfg --enable PCI
 	cfg --enable PCI_MSI
 	cfg --enable PCIE_DW
@@ -320,20 +306,10 @@ if [ -n "$WLAN" ]; then
 	cfg --enable WLAN
 	cfg --enable WIRELESS
 	cfg --enable CFG80211
-	cfg --enable BRCMUTIL
-	cfg --enable BRCMFMAC
+	cfg --module BRCMFMAC
 	cfg --enable BRCMFMAC_PCIE
-	FW=$B/firmware
-	mkdir -p "$FW/brcm"
-	cp "$FWROOT/bcmdhd_sta.bin_b2" "$FW/brcm/brcmfmac4361-pcie.bin"
-	cp "$FWROOT/$WLAN_NVRAM" "$FW/brcm/brcmfmac4361-pcie.txt"
-	cp "$FWROOT/bcmdhd_clm.blob" "$FW/brcm/brcmfmac4361-pcie.clm_blob"
-	sed -i 's/\r$//' "$FW/brcm/brcmfmac4361-pcie.txt"
-	cp "$PORT/firmware/regulatory.db" "$PORT/firmware/regulatory.db.p7s" "$FW/"
-	cfg --set-str EXTRA_FIRMWARE_DIR "$FW"
-	cfg --set-str EXTRA_FIRMWARE "brcm/brcmfmac4361-pcie.bin brcm/brcmfmac4361-pcie.txt brcm/brcmfmac4361-pcie.clm_blob regulatory.db regulatory.db.p7s"
-else
-	cfg --set-str EXTRA_FIRMWARE ""
+	cfg --disable BRCMFMAC_SDIO
+	cfg --disable BRCMFMAC_USB
 fi
 cfg --set-str INITRAMFS_SOURCE "$LIST"
 cfg --set-val CMA_SIZE_MBYTES 128
@@ -345,7 +321,7 @@ CMDLINE="console=tty0 console=ramoops-1 loglevel=7 panic=5 keep_bootcon maxcpus=
 cfg --set-str CMDLINE "$CMDLINE"
 make -s O=out olddefconfig
 if [ -n "$WLAN" ]; then
-	for sym in PCI PCI_MSI PCIE_DW PCIE_DW_HOST PCIE_EXYNOS9810 WLAN WIRELESS CFG80211 BRCMUTIL BRCMFMAC BRCMFMAC_PCIE; do
+	for sym in PCI PCI_MSI PCIE_DW PCIE_DW_HOST PCIE_EXYNOS9810 WLAN WIRELESS CFG80211 BRCMFMAC_PCIE; do
 		grep -qx "CONFIG_${sym}=y" out/.config || {
 			echo "ERROR: required Wi-Fi kernel option CONFIG_${sym} is not built-in" >&2
 			exit 1
@@ -357,16 +333,16 @@ if [ -n "$WLAN" ]; then
 	[ "$(grep -c 'samsung,noirq-resume;' "$SRC/$DTS")" -ge 2 ] || {
 		echo "ERROR: PCIe GPIO pinctrl providers are missing noirq-resume restore" >&2; exit 1;
 	}
-	for fw in brcm/brcmfmac4361-pcie.bin brcm/brcmfmac4361-pcie.txt brcm/brcmfmac4361-pcie.clm_blob; do
-		test -s "$B/firmware/$fw" || { echo "ERROR: embedded Wi-Fi firmware missing: $fw" >&2; exit 1; }
-	done
-	grep -Fq 'brcm/brcmfmac4361-pcie.bin' out/.config || {
-		echo "ERROR: BCM4361 firmware is not configured for built-in embedding" >&2; exit 1;
+	grep -qx 'CONFIG_BRCMFMAC=m' out/.config || {
+		echo "ERROR: CONFIG_BRCMFMAC must be =m so it probes after VENDOR is mounted" >&2; exit 1
 	}
-	grep -Fq 'brcm/brcmfmac4361-pcie.txt' out/.config || {
-		echo "ERROR: BCM4361 NVRAM is not configured for built-in embedding" >&2; exit 1;
+	grep -qx 'CONFIG_BRCMUTIL=m' out/.config || {
+		echo "ERROR: CONFIG_BRCMUTIL must be =m with BRCMFMAC=m" >&2; exit 1
 	}
-	grep -E '^CONFIG_(PCI|PCI_MSI|PCIE_DW|PCIE_DW_HOST|PCIE_EXYNOS9810|WLAN|WIRELESS|CFG80211|BRCMUTIL|BRCMFMAC|BRCMFMAC_PCIE)=' out/.config
+	grep -Eq '^CONFIG_EXTRA_FIRMWARE=""$' out/.config || {
+		echo "ERROR: firmware must not be embedded in the kernel image" >&2; exit 1
+	}
+	grep -E '^CONFIG_(PCI|PCI_MSI|PCIE_DW|PCIE_DW_HOST|PCIE_EXYNOS9810|WLAN|WIRELESS|CFG80211|BRCMUTIL|BRCMFMAC|BRCMFMAC_PCIE|EXTRA_FIRMWARE)=' out/.config
 fi
 grep -E '^CONFIG_(CMDLINE|SCSI_UFS_EXYNOS9810|USB_CONFIGFS_NCM|S3C2410_WATCHDOG|PSTORE_RAM|DRM_EXYNOS_BOOTFB|PHY_EXYNOS5_USBDRD|USB_DWC3_GADGET|USB_DWC3_MODE)' out/.config ||
 	true
@@ -383,11 +359,26 @@ make -j"$(nproc)" O=out Image dtbs vmlinux > "$B/kernel-build.log" 2>&1 || {
 	tail -n 160 "$B/kernel-build.log" >&2
 	exit 1
 }
+if [ -n "$WLAN" ]; then
+	# brcmfmac is a module: it loads after the initramfs has mounted VENDOR
+	# and linked the phone's own firmware into /lib/firmware.
+	echo "=== kernel modules (brcmfmac) ==="
+	make -j"$(nproc)" O=out modules >> "$B/kernel-build.log" 2>&1 || {
+		echo "ERROR: kernel module build failed; matching diagnostics:" >&2
+		grep -nEi 'error:|fatal|syntax error|warning:|undefined reference|no such file|not found|\*\*\*' "$B/kernel-build.log" | tail -100 >&2 || true
+		echo "---- last 160 lines of kernel-build.log ----" >&2
+		tail -n 160 "$B/kernel-build.log" >&2
+		exit 1
+	}
+	WIFI_KO_DIR=$SRC/out/drivers/net/wireless/broadcom/brcm80211/brcmfmac
+	[ -s "$WIFI_KO_DIR/brcmfmac.ko" ] || { echo "ERROR: brcmfmac.ko was not built" >&2; exit 1; }
+	ls -l "$WIFI_KO_DIR"/brcmfmac*.ko
+fi
 IMAGE=$SRC/out/arch/arm64/boot/Image
 DTB="${DTB:-$SRC/out/arch/arm64/boot/dts/exynos/$DTB_NAME}"
 ls -l "$IMAGE" "$DTB"
 if grep -q '=m$' out/.config; then
-	echo "note: $(grep -c '=m$' out/.config) symbols are =m and are not built"
+	echo "note: $(grep -c '=m$' out/.config) symbols are =m (brcmfmac is built by the modules step)"
 fi
 
 echo "=== uniLoader ==="

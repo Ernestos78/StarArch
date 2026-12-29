@@ -71,4 +71,27 @@ cut -d' ' -f1 "$T/prohibited.before" > "$T/prohibited.before.h"
 cut -d' ' -f1 "$T/prohibited.after" > "$T/prohibited.after.h"
 diff "$T/prohibited.before.h" "$T/prohibited.after.h" || { echo "prohibited partitions changed!" >&2; exit 1; }
 
+# Missing VENDOR must abort before any write, with a clear error.
+mkdir -p "$T/fake-novendor"
+head -c 4194304 /dev/zero > "$T/fake-novendor/USERDATA"
+head -c 1048576 /dev/zero > "$T/fake-novendor/BOOT"
+printf 'EFS-KEEP\n' > "$T/fake-novendor/EFS"
+user_before=$(sha256sum "$T/fake-novendor/USERDATA" | cut -d' ' -f1)
+boot_before=$(sha256sum "$T/fake-novendor/BOOT" | cut -d' ' -f1)
+if out=$(STARARCH_TEST_MODE=1 \
+	STARARCH_TEST_BOOT_DEV="$T/fake-novendor/BOOT" \
+	STARARCH_TEST_USER_DEV="$T/fake-novendor/USERDATA" \
+	STARARCH_TEST_BYNAME="$T/fake-novendor" \
+	sh "$T/pkg/META-INF/com/google/android/update-binary" "" 1 "$T/stararch-test.zip" 2>&1); then
+	echo "update-binary must fail when VENDOR is missing" >&2
+	exit 1
+fi
+printf '%s\n' "$out" | grep -q 'VENDOR partition missing' || {
+	echo "missing VENDOR error message" >&2
+	printf '%s\n' "$out" >&2
+	exit 1
+}
+[ "$(sha256sum "$T/fake-novendor/USERDATA" | cut -d' ' -f1)" = "$user_before" ] || { echo "USERDATA changed without VENDOR!" >&2; exit 1; }
+[ "$(sha256sum "$T/fake-novendor/BOOT" | cut -d' ' -f1)" = "$boot_before" ] || { echo "BOOT changed without VENDOR!" >&2; exit 1; }
+
 echo "UPDATE_BINARY_TEST_MODE_OK"

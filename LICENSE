@@ -1,13 +1,18 @@
                     GNU GENERAL PUBLIC LICENSE
                        Version 2, June 1991
 
+This repository contains source code only. This licence covers StarArch's own
+source code (build scripts, workflows, initramfs, rootfs overlay, documentation
+and artwork) and the kernel drivers and device trees, which are GPL-2.0-only,
+the same terms as the kernel they are built into. It does NOT cover device
+firmware: no proprietary firmware is distributed in this repository, and the
+GPL does not apply to firmware. The firmware stays on the phone's own VENDOR
+partition and is loaded read-only at runtime under its owners' terms.
+
  Copyright (C) 1989, 1991 Free Software Foundation, Inc.,
  51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  Everyone is permitted to copy and distribute verbatim copies
  of this license document, but changing it is not allowed.
-
-This project contains Linux kernel drivers and device trees. They are
-licensed GPL-2.0-only, the same terms as the kernel they are built into.
 
 The full licence text is the one shipped with the Linux kernel as
 COPYING / LICENSES/preferred/GPL-2.0, and is reproduced here by reference:
@@ -18,4 +23,4 @@ COPYING / LICENSES/preferred/GPL-2.0, and is reproduced here by reference:
 Every source file carries its own SPDX identifier. Files taken unchanged from
 Samsung's vendor kernel (notably the UFS PHY calibration) keep the licence
 they were published under there; files vendored from other projects keep
-theirs and are listed in THIRD-PARTY.md.
+theirs and are listed in third_party/s9plus/THIRD-PARTY.md.

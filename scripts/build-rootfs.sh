@@ -136,7 +136,7 @@ export HOME=/root
 
 PACKAGES="
 base systemd networkmanager openssh sudo e2fsprogs kmod
-iw pciutils wpa_supplicant gnome-console
+iw pciutils wpa_supplicant gnome-console wireless-regdb
 bluez bluez-utils mesa weston udisks2
 phosh phoc squeekboard
 pipewire pipewire-pulse pipewire-alsa wireplumber rtkit alsa-utils lsp-plugins-ladspa
@@ -265,31 +265,12 @@ chmod 755 "$R/usr/local/sbin/"* 2>/dev/null || true
 mkdir -p "$R/etc/stararch"
 chroot "$R" usermod -aG audio,bluetooth,video,input,render stararch 2>/dev/null || true
 
-echo "=== firmware: calliope DSP, BCM4361 Bluetooth, Wi-Fi backup ==="
-mkdir -p "$R/usr/lib/firmware/brcm"
-for f in "$ROOT"/firmware/calliope_*.bin; do
-	[ -s "$f" ] && install -m644 "$f" "$R/usr/lib/firmware/"
-done
-# S9+ stock DSP firmware, when the user has extracted it from VENDOR.img,
-# goes in firmware/star2lte/ and overrides the S9 base files above.
-if [ -d "$ROOT/firmware/star2lte" ]; then
-	for f in "$ROOT"/firmware/star2lte/calliope_*.bin; do
-		[ -s "$f" ] && install -m644 "$f" "$R/usr/lib/firmware/"
-	done
-fi
-if [ -s "$ROOT/firmware/bcm4361B2_semco.hcd" ]; then
-	install -m644 "$ROOT/firmware/bcm4361B2_semco.hcd" \
-		"$R/usr/lib/firmware/brcm/BCM4361B2.hcd"
-	install -m644 "$ROOT/firmware/bcm4361B2_semco.hcd" \
-		"$R/usr/lib/firmware/brcm/BCM.samsung,star2lte.hcd"
-	install -m644 "$ROOT/firmware/bcm4361B2_semco.hcd" \
-		"$R/usr/lib/firmware/brcm/BCM.samsung,starlte.hcd"
-fi
-for pair in bcmdhd_sta.bin_b2:brcmfmac4361-pcie.bin \
-	nvram.txt_r02a_b2:brcmfmac4361-pcie.txt bcmdhd_clm.blob:brcmfmac4361-pcie.clm_blob; do
-	src=${pair%%:*}; dst=${pair#*:}
-	[ -s "$ROOT/firmware/$src" ] && install -m644 "$ROOT/firmware/$src" "$R/usr/lib/firmware/brcm/$dst"
-done
+echo "=== firmware: loaded from the phone's VENDOR partition at boot (no blobs in image) ==="
+mkdir -p "$R/usr/lib/firmware/brcm" "$R/vendor"
+# No firmware is copied into the image. The initramfs mounts the stock VENDOR
+# partition read-only at /vendor and links the phone's own firmware into
+# /lib/firmware; stararch-firmware.service repeats this at boot. The distro's
+# wireless-regdb package provides regulatory.db (ISC, not vendored here).
 
 echo "=== kernel modules for this exact kernel ==="
 KREL="${STARARCH_KERNEL_RELEASE:-}"
@@ -348,6 +329,10 @@ cat > "$R/etc/hosts" <<'EOF'
 127.0.1.1 stararch.localdomain stararch
 EOF
 
+# Firmware links from the phone's stock VENDOR partition, before network/BT/audio.
+mkdir -p "$R/etc/systemd/system/sysinit.target.wants"
+ln -sf /etc/systemd/system/stararch-firmware.service "$R/etc/systemd/system/sysinit.target.wants/stararch-firmware.service"
+
 # USB cable networking: DHCP server on usb0, so "ssh stararch@172.16.42.1" works.
 mkdir -p "$R/etc/systemd/system/multi-user.target.wants"
 ln -sf /usr/lib/systemd/system/systemd-networkd.service "$R/etc/systemd/system/multi-user.target.wants/systemd-networkd.service"
@@ -359,6 +344,11 @@ echo "=== fstab ==="
 cat > "$R/etc/fstab" <<'EOF'
 # StarArch star2lte - root on GPT PARTNAME=USERDATA, mounted ext4 by initramfs.
 # Left intentionally empty; root remount uses the already-mounted root.
+#
+# Stock VENDOR partition: read-only source of the phone's own Wi-Fi, Bluetooth
+# and ABOX DSP firmware. Never write to it. nofail: boot continues without
+# Wi-Fi/BT audio if VENDOR is missing (see firmware/README.md).
+/dev/disk/by-partlabel/VENDOR  /vendor  ext4  ro,noatime,nofail,x-systemd.device-timeout=5s  0  0
 EOF
 
 echo "=== services ==="
@@ -609,6 +599,16 @@ grep -q '^ID=stararch' "$MNT/etc/os-release" || { echo "os-release ID not starar
 for bin in iw lspci wpa_supplicant kgx; do
 	[ -x "$MNT/usr/bin/$bin" ] || { echo "missing required userspace command: $bin" >&2; umount "$MNT"; exit 1; }
 done
+# Firmware policy: no blobs in the image; loaded read-only from stock VENDOR.
+for fb in calliope_sram.bin calliope_iva.bin calliope_dram.bin brcm/brcmfmac4361-pcie.bin brcm/BCM4361B2.hcd; do
+	if [ -e "$MNT/usr/lib/firmware/$fb" ]; then
+		echo "ERROR: firmware blob must not be in rootfs image: $fb" >&2; umount "$MNT"; exit 1
+	fi
+done
+[ -s "$MNT/usr/lib/firmware/regulatory.db" ] || { echo "missing distro regulatory.db (wireless-regdb package)" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/usr/local/sbin/stararch-firmware" ] || { echo "missing stararch-firmware script" >&2; umount "$MNT"; exit 1; }
+grep -q 'by-partlabel/VENDOR' "$MNT/etc/fstab" || { echo "VENDOR mount missing from /etc/fstab" >&2; umount "$MNT"; exit 1; }
+[ -L "$MNT/etc/systemd/system/sysinit.target.wants/stararch-firmware.service" ] || { echo "stararch-firmware.service not enabled" >&2; umount "$MNT"; exit 1; }
 for bin in gnome-control-center gnome-software; do
 	if [ -x "$MNT/usr/bin/$bin" ]; then
 		echo "optional desktop command installed: $bin"
@@ -628,8 +628,7 @@ if [ "${STARARCH_REQUIRE_AUDIO_BT:-0}" = 1 ]; then
 	[ -s "$MNT/usr/lib/modules/$KREL/extra/snd-zrn-abox.ko" ] || { echo "no audio module in image" >&2; umount "$MNT"; exit 1; }
 	[ -s "$MNT/usr/lib/modules/$KREL/extra/zrn-bt.ko" ] || { echo "no Bluetooth module in image" >&2; umount "$MNT"; exit 1; }
 	[ -s "$MNT/usr/lib/modules/$KREL/extra/dw_mmc-exynos.ko" ] || { echo "no microSD module in image" >&2; umount "$MNT"; exit 1; }
-	[ -s "$MNT/usr/lib/firmware/calliope_sram.bin" ] || { echo "no calliope DSP firmware in image" >&2; umount "$MNT"; exit 1; }
-	[ -s "$MNT/usr/lib/firmware/brcm/BCM4361B2.hcd" ] || { echo "no Bluetooth firmware in image" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/modules/$KREL/extra/brcmfmac.ko" ] || { echo "no Wi-Fi module in image" >&2; umount "$MNT"; exit 1; }
 	[ -L "$MNT/etc/systemd/system/multi-user.target.wants/ztoscirrusaudio.service" ] || { echo "audio service not enabled" >&2; umount "$MNT"; exit 1; }
 	[ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-sdcard.service" ] || { echo "microSD service not enabled" >&2; umount "$MNT"; exit 1; }
 	[ -L "$MNT/etc/systemd/system/multi-user.target.wants/bluetooth.service" ] || { echo "BlueZ not enabled" >&2; umount "$MNT"; exit 1; }

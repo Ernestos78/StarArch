@@ -3,6 +3,8 @@
 # Produces StarArch-star2lte-TWRP.zip (ZIP32, boot-s9plus.img + root.img.xz).
 # No local builds. No phone writes. STARARCH.yaml is read-only + digest-checked.
 # No SheroAbi checkout/fetch; board support is vendored in third_party/s9plus.
+# No firmware blobs are shipped: Wi-Fi/BT/DSP firmware loads read-only from the
+# phone's own stock VENDOR partition at boot.
 
 name: StarArch star2lte
 
@@ -51,7 +53,7 @@ env:
   KERNEL_COMMIT: 8cd9520d35a6c38db6567e97dd93b1f11f185dc6
   KERNEL_URL: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
   BOOT_PARTITION_BYTES: '57671680'
-  STARARCH_SPEC_SHA256: 12bfd5166c983a2a91c1e01452328181e0ceb9991cfd0f554a7423c7375a44d4
+  STARARCH_SPEC_SHA256: c8df86edcb3de5dd79d5123b23082c44d284fc579e54035cb77cccb8034e10dc
 
 jobs:
   # ---------------------------------------------------------------- rootfs ---
@@ -206,12 +208,14 @@ jobs:
             https://dl.twrp.me/star2lte/twrp-3.3.1-0-star2lte.img
           echo '5b5d2290940203316024a94581107ffad17670bb2f596fd27ef483d3d2685994  stock/STAR2LTE-RECOVERY.img' | sha256sum -c -
 
-      - name: Firmware checksums (vendored BCM4361 + ABOX + Bluetooth; no download from other repo)
+      - name: Firmware policy check (no blobs in repo; loaded from VENDOR at boot)
         run: |
-          cat firmware/SHA256SUMS.txt
-          sha256sum -c firmware/SHA256SUMS.txt
-          test -s third_party/s9plus/firmware/regulatory.db
-          test -s third_party/s9plus/firmware/regulatory.db.p7s
+          test -s firmware/README.md
+          grep -Fq 'not shipped' firmware/README.md
+          grep -Fq 'VENDOR' firmware/README.md
+          bad=$(find firmware third_party -type f \( -iname '*.bin' -o -iname '*.bin_*' -o -iname '*.hcd' -o -iname '*.blob' -o -iname '*.fw' \) -print)
+          [ -z "$bad" ] || { echo "ERROR: firmware blob in repo: $bad"; exit 1; }
+          test -s scripts/extract-firmware.sh
 
       - name: Build StarArch star2lte kernel + uniLoader + mkboot (own vendored port; fallback recovery)
         env:
@@ -234,9 +238,14 @@ jobs:
           set -euo pipefail
           grep -Fq 'status = "okay"; /* WLAN-STATUS */' build/boot-s9plus.dts
           test "$(grep -c 'samsung,noirq-resume;' build/boot-s9plus.dts)" -ge 2
-          for sym in PCI PCI_MSI PCIE_DW PCIE_DW_HOST PCIE_EXYNOS9810 WLAN WIRELESS CFG80211 BRCMUTIL BRCMFMAC BRCMFMAC_PCIE; do
+          for sym in PCI PCI_MSI PCIE_DW PCIE_DW_HOST PCIE_EXYNOS9810 WLAN WIRELESS CFG80211 BRCMFMAC_PCIE; do
             grep -qx "CONFIG_${sym}=y" build/boot-s9plus.config
           done
+          grep -qx 'CONFIG_BRCMFMAC=m' build/boot-s9plus.config
+          grep -qx 'CONFIG_BRCMUTIL=m' build/boot-s9plus.config
+          grep -Eq '^CONFIG_EXTRA_FIRMWARE=""$' build/boot-s9plus.config
+          test -s build/linux-7.1/out/drivers/net/wireless/broadcom/brcm80211/brcmfmac/brcmfmac.ko
+          echo "No firmware embedded; brcmfmac (module) loads it from VENDOR at boot."
 
       - name: Build audio (ABOX + microphone), Bluetooth and microSD modules for this kernel
         run: |
@@ -439,8 +448,15 @@ jobs:
           grep -q "^PasswordAuthentication yes$" "$MNT/etc/ssh/sshd_config.d/10-stararch.conf"
           test -s "$MNT/usr/lib/modules/$REL/extra/snd-zrn-abox.ko"
           test -s "$MNT/usr/lib/modules/$REL/extra/zrn-bt.ko"
-          test -s "$MNT/usr/lib/firmware/calliope_sram.bin"
-          test -s "$MNT/usr/lib/firmware/brcm/BCM4361B2.hcd"
+          test -s "$MNT/usr/lib/firmware/regulatory.db"
+          test -s "$MNT/usr/lib/modules/$REL/extra/brcmutil.ko"
+          test -s "$MNT/usr/lib/modules/$REL/extra/brcmfmac.ko"
+          test -x "$MNT/usr/local/sbin/stararch-firmware"
+          grep -q 'by-partlabel/VENDOR' "$MNT/etc/fstab"
+          test -L "$MNT/etc/systemd/system/sysinit.target.wants/stararch-firmware.service"
+          for fb in calliope_sram.bin calliope_iva.bin calliope_dram.bin brcm/brcmfmac4361-pcie.bin brcm/BCM4361B2.hcd; do
+            test ! -e "$MNT/usr/lib/firmware/$fb"
+          done
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/ztoscirrusaudio.service"
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/zrn-bluetooth.service"
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/bluetooth.service"
@@ -509,7 +525,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --draft --prerelease \
             --title "StarArch star2lte TWRP $tag" \
-            --notes "Single-file StarArch star2lte (SM-G965F) ZIP32. Writes BOOT + USERDATA only; erases USERDATA. No EFS/modem/RECOVERY/VENDOR. Not hardware verified. boot-s9plus.img included in zip + separately. Keep TWRP + backups." \
+            --notes "Single-file StarArch star2lte (SM-G965F) ZIP32. Writes BOOT + USERDATA only; erases USERDATA. Requires stock VENDOR (read-only firmware source, never written). No EFS/modem/RECOVERY/VENDOR writes. No firmware blobs shipped. Not hardware verified. boot-s9plus.img included in zip + separately. Keep TWRP + backups." \
           || gh release upload "$tag" \
             release-assets/StarArch-star2lte-TWRP.zip \
             release-assets/StarArch-star2lte-TWRP.zip.sha256 \

@@ -1,0 +1,13 @@
+[Unit]
+Description=StarArch firmware links from the phone's stock VENDOR partition
+After=local-fs.target vendor.mount
+Before=NetworkManager.service bluetooth.service zrn-bluetooth.service ztoscirrusaudio.service
+ConditionPathExists=/usr/local/sbin/stararch-firmware
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/stararch-firmware
+
+[Install]
+WantedBy=sysinit.target

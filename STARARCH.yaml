@@ -2,7 +2,7 @@ schema_version: 1
 project:
   os_name: StarArch
   status: research_specification
-  updated: 2026-12-07
+  updated: 2026-12-29
   goal: >-
     Build a native Arch Linux ARM system for Samsung Galaxy S9+ SM-G965F
     (star2lte, Exynos 9810), using a mainline Linux kernel and open device
@@ -162,10 +162,12 @@ kernel:
         - brcm/brcmfmac4361-pcie.txt
         - brcm/brcmfmac4361-pcie.clm_blob
       firmware_policy: >-
-        Firmware/NVRAM/CLM are proprietary device files in the reference
-        inventory. Record exact source, SHA-256, and redistribution terms.
-        Do not include them in a public image until redistribution is cleared;
-        support a user-supplied firmware input in CI/build instructions.
+        Device-only, never ship blobs. The phone's stock VENDOR partition is
+        kept and mounted read-only at /vendor at boot; brcmfmac loads
+        brcmfmac4361-pcie.bin/.txt/.clm_blob from /vendor/firmware at runtime
+        via request_firmware(). If VENDOR is missing, boot continues with
+        WLAN=0 and logs "VENDOR not found - WiFi/BT/DSP firmware not loaded.
+        Restore stock VENDOR. See firmware/README.md".
       validation: >-
         Require probe success, firmware load success, scan and association
         evidence on star2lte. Package presence alone is not proof of working Wi-Fi.
@@ -230,9 +232,11 @@ kernel:
         - add_jack_detection_headset_mic_earpiece_and_recording_routes
         - use_Arch_ALSA_PipeWire_WirePlumber_userspace_after_kernel_PCM_works
       firmware_policy: >-
-        Samsung calliope/DSM audio firmware is proprietary in Android vendor
-        inventories. Do not bundle it without redistribution permission; first
-        test an open ABOX-bypass speaker path.
+        Device-only, never ship blobs. The Samsung calliope/DSM audio firmware
+        stays on the phone's stock VENDOR partition; snd-zrn-abox loads
+        calliope_sram.bin, calliope_iva.bin and calliope_dram.bin from
+        /vendor/firmware at runtime via request_firmware(). Without VENDOR,
+        boot continues and DSP audio is unavailable.
     - name: cellular_modem
       state: explicitly_out_of_scope
     - name: cameras_and_camera_flash
@@ -257,7 +261,7 @@ kernel:
         - 3.5mm_headset_jack_detection_and_routing
       state: mainline_audio_path_unverified
       validation: speaker_headphones_microphone_capture_and_routing_tests
-      firmware_policy: record_source_hash_and_license_before_staging_DSP_or_codec_firmware
+      firmware_policy: device-only_never_ship_blobs; load_from_VENDOR_at_runtime
     - name: NFC
       hardware_candidate: >-
         Samsung S3NRN82 firmware is listed by Android vendor trees; PN553 is
@@ -266,7 +270,7 @@ kernel:
       kernel_support_to_audit: NFC_NCI_I2C_IRQ_GPIO_regulator_and_userspace_stack
       state: hardware_present; exact_controller_binding_and_native_Linux_stack_unverified
       firmware_candidate: vendor_firmware_nfc_sec_s3nrn82_firmware_bin
-      firmware_policy: proprietary_firmware_requires_user_supply_or_redistribution_review
+      firmware_policy: device-only_never_ship_blobs
       validation: controller_enumeration_and_NFC_discovery_test
     - name: GNSS_receiver
       hardware: Broadcom_BCM4775_location_and_sensor_hub
@@ -430,12 +434,17 @@ firmware_and_licensing:
   kernel_source_license: GPL_2.0_only_or_as_indicated_per_file
   firmware_is_not_kernel_source: true
   inventory_reference: >-
-    Reference repository firmware/README.md lists BCM4361 Wi-Fi firmware,
-    NVRAM, CLM, Bluetooth patchram, and wireless regulatory database.
+    No firmware is shipped in this repository. The stock VENDOR partition on
+    the phone holds the BCM4361 Wi-Fi firmware, NVRAM, CLM, Bluetooth patchram
+    and ABOX calliope DSP firmware; StarArch mounts VENDOR read-only at
+    /vendor and loads them at runtime.
+  policy: device-only, never ship blobs
   public_artifact_rule: >-
-    Include only firmware with confirmed redistribution rights. Otherwise,
-    accept a user-supplied file via a documented, checksum-checked CI input or
-    private artifact flow; never commit private stock firmware or secrets.
+    Never commit, embed or distribute proprietary firmware or secrets. Firmware
+    is loaded only from the user's own phone's VENDOR partition at runtime.
+    Default WLAN=0 without VENDOR; WLAN=1 only on a device whose stock VENDOR
+    partition is present. The regulatory database comes from the distro's
+    wireless-regdb package (ISC), not from this repository.
   provenance_fields_required:
     - filename
     - origin_and_model
@@ -498,8 +507,18 @@ rootfs:
     - phoc
     - squeekboard
   firmware:
-    policy: only_include_files_with_reviewed_redistribution_rights
-    proprietary_BCM4361_wifi_firmware: optional_user_supplied_CI_input_with_SHA256
+    policy: device-only, never ship blobs
+    vendor_partition_mount: read-only_at_/vendor_in_initramfs_and_fstab
+    firmware_links: /lib/firmware/brcm/brcmfmac4361-pcie.{bin,txt,clm_blob}, /lib/firmware/brcm/BCM4361B2.hcd, /lib/firmware/calliope_*.bin from /vendor/firmware
+    wifi_driver_module: brcmfmac (loaded after VENDOR firmware links exist)
+    default_WLAN: 0
+    WLAN_without_VENDOR: 0
+    WLAN_with_VENDOR_on_device: 1
+    missing_VENDOR_behavior: >-
+      Boot continues and logs "VENDOR not found - WiFi/BT/DSP firmware not
+      loaded. Restore stock VENDOR. See firmware/README.md"; WiFi/BT/DSP are
+      unavailable.
+    regulatory_db: distro_package_wireless-regdb_ISC_not_vendored
     no_private_firmware_or_CI_secrets_in_public_artifacts: true
   account_policy:
     remove_or_lock_ArchLinuxARM_default_root_and_alarm_passwords: true
@@ -667,7 +686,8 @@ development_plan:
     priority: 1
     work: >-
       Audit the selected reference commit, kernel revision, DTS, driver patches,
-      boot packaging, initramfs root selection, firmware blobs and per-file licenses.
+      boot packaging, initramfs root selection, firmware policy (device-only,
+      never ship blobs) and per-file licenses.
     completion: exact_source_manifest_and_unverified_items_documented
   - id: rootfs
     priority: 2

@@ -13,14 +13,18 @@ committed here.
   helpers, PCIe/BCM4361, USB PHY, MAX77705, clk, power-domain, ACPM/CPUFREQ
   glue), `src/mainline-dts/exynos9810-star2lte.dts`, `scripts/build/*`
   (mkboot/mkdtbh/uniLoader packing, apply_drivers, purge_fbband,
-  uniloader-failsafe...), `bootloader/uniLoader`, `firmware/regulatory.db{,.p7s}`,
-  GPL-2.0 `LICENSE`.
+  uniloader-failsafe...), `bootloader/uniLoader`, GPL-2.0 `LICENSE`.
 - `kernel/` — ztOS star2lte patches + DTS prep scripts (`s9p-*`, `patch-*`,
   `uniloader-failsafe`, `make-dts`, ...), GPL-2.0 as derivative of the kernel.
-- `firmware/` — BCM4361 device firmware (see `firmware/README.md`); not source.
+- `firmware/` — documentation only. **No firmware blobs are stored here.**
+  StarArch mounts the phone's own `VENDOR` partition read-only at `/vendor`
+  and loads the firmware from it at runtime, like ztOS does. See
+  `firmware/README.md`.
 
 ## Provenance (honest, per STARARCH.yaml audit)
 
+- VENDOR-loading approach and provenance information:
+  `https://github.com/Zerone-Laboratories/ztOS` (ztOS, Zerone Laboratories).
 - Original board-support port origin (recorded for attribution; **not contacted
   at build time**): `https://github.com/SheroAbi/galaxy-s9plus-mainline-linux.git`
 - Snapshot source for this copy: local ztOS `1st project/ztOS-star2lte`
@@ -33,6 +37,17 @@ committed here.
   plus this vendored board support.
 - uniLoader: vendored `ivoszbg/uniLoader`, `star2lte_defconfig`, GPL-2.0.
 - Nothing here is fetched from any other full distro repository.
+
+## Firmware and regulatory data
+
+- No Samsung / Broadcom firmware is vendored. The proprietary Wi-Fi, Bluetooth
+  and ABOX DSP files stay on the phone's stock `VENDOR` partition. The
+  initramfs mounts it read-only at `/vendor`; `/lib/firmware` links to those
+  files at boot. If `VENDOR` is missing, boot continues without Wi-Fi/BT/DSP
+  firmware and logs a clear message.
+- The vendored `regulatory.db` from `wireless-regdb` was removed from this
+  repository. The rootfs installs the Arch Linux ARM `wireless-regdb` package
+  (ISC); use your distro's `regulatory.db`.
 
 ## Requirement check
 

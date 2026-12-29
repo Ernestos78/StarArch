@@ -1,57 +1,108 @@
-# Firmware blobs for star2lte
+# Firmware for star2lte
 
-These files are **device firmware**, not GPL kernel source. They are read at
-build time and either embedded into the kernel image (Wi-Fi) or installed into
-the root filesystem (ABOX DSP + Bluetooth). Provenance and checksums are
-recorded; StarArch does not claim relicensing.
+## English
 
-## Provenance
+**No firmware blobs are shipped in this repo. Firmware is not shipped with
+StarArch. Firmware is loaded read-only from YOUR OWN phone's VENDOR partition
+at runtime, like ztOS does. StarArch does not distribute Samsung / Broadcom
+firmware. If you do not have stock VENDOR, WiFi/BT will not work.**
 
-### Wi-Fi (BCM4361, embedded into the kernel Image)
+StarArch keeps the stock `VENDOR` partition on the phone. The installer writes
+only `BOOT` and `USERDATA`. It never writes `VENDOR`, `MODEM`, `EFS` or
+`PERSIST`. The installer stops with an error if `VENDOR` is missing.
 
-- `bcmdhd_sta.bin_b2`, `nvram.txt_r02a_b2`, `bcmdhd_clm.blob`
-- **Source:** Samsung SM-G965F (Galaxy S9+ star2lte) stock/vendor firmware for
-  the Broadcom BCM4361 (`brcmfmac4361-pcie.{bin,txt,clm_blob}` renaming done at
-  kernel build time), copied from the local ztOS star2lte `firmware/` directory,
-  which records them as *"BCM4361 firmware, NVRAM, CLM blob, Bluetooth patchram
-  - Samsung SM-G965F stock firmware; Broadcom, redistributed as shipped on the
-  device; not GPL"*.
-- Wi-Fi **NVRAM note:** the ztOS tree itself notes `nvram.txt_r02a_b2` is the
-  S9 calibration, not necessarily the S9+ calibration; on real hardware verify
-  regulatory + RF calibration. Only include if your redistribution terms allow.
-- The user opted to include these blobs in this private build repo. Per
-  `STARARCH.yaml` `firmware.policy`, only files with reviewed redistribution
-  rights belong in a *public* artifact; keep this repo private or strip
-  `WLAN=1` + `firmware/` if that has not been reviewed.
-- Checksums: `SHA256SUMS.txt`.
+At boot:
 
-### Audio DSP (ABOX / calliope, installed in the rootfs)
+1. The initramfs finds the partition with GPT name `VENDOR` and mounts it
+   **read-only** at `/vendor`.
+2. It links the phone's own firmware files into `/lib/firmware` (for example
+   `/lib/firmware/brcm/brcmfmac4361-pcie.bin`). The NVRAM text file is copied
+   to RAM with Windows (CRLF) line endings removed, because the Wi-Fi driver
+   rejects CRLF. Nothing is copied to `USERDATA`.
+3. The `stararch-firmware.service` systemd unit does the same check at boot and
+   loads the `brcmfmac` Wi-Fi module after the links exist.
+4. The Wi-Fi, Bluetooth and audio DSP drivers call `request_firmware()` and
+   read the files from `/vendor/firmware` through those links.
+5. If `VENDOR` is missing, boot continues. The log says:
+   `VENDOR not found - WiFi/BT/DSP firmware not loaded. Restore stock VENDOR. See firmware/README.md`
+   Wi-Fi, Bluetooth and DSP audio do not work in that case.
 
-- `calliope_sram.bin`, `calliope_iva.bin`, `calliope_dram.bin`
-- **Source:** the local ztOS star2lte `firmware/` directory (Samsung Exynos 9810
-  ABOX DSP firmware). They are loaded by `snd-zrn-abox.ko` with
-  `request_firmware()` into `/lib/firmware`.
-- The ztOS tree flags these as the **S9/base** files. If the S9+ stock
-  `VENDOR.img` is available, extract its `calliope_*.bin` into
-  `firmware/star2lte/`; `scripts/build-rootfs.sh` prefers those and falls back
-  to the base files here. Sound may work with the base files, but this must be
-  verified on hardware.
+The `regulatory.db` file comes from Arch Linux ARM's `wireless-regdb` package
+(ISC licence), installed by the build. It is not stored in this repository.
 
-### Bluetooth patchram (BCM4361, installed in the rootfs)
+### Files expected on your phone's stock VENDOR partition
 
-- `bcm4361B2_semco.hcd`
-- **Source:** `third_party/s9plus/firmware/bcm4361B2_semco.hcd` from the local
-  ztOS star2lte tree. Installed as
-  `/usr/lib/firmware/brcm/BCM4361B2.hcd` and as the device-tree fallback names
-  `BCM.samsung,star2lte.hcd` / `BCM.samsung,starlte.hcd`.
+| On `/vendor/firmware/` (stock) | Loaded by StarArch as |
+|---|---|
+| `bcmdhd_sta.bin_b2` | `/lib/firmware/brcm/brcmfmac4361-pcie.bin` |
+| `nvram.txt_r02a_b2` (or `nvram.txt_r02b_b2`, `nvram.txt_murata_r041_b2`) | `/lib/firmware/brcm/brcmfmac4361-pcie.txt` (CRLF stripped in RAM) |
+| `bcmdhd_clm.blob` | `/lib/firmware/brcm/brcmfmac4361-pcie.clm_blob` |
+| `bcm4361B2_semco.hcd` | `/lib/firmware/brcm/BCM4361B2.hcd`, `BCM.samsung,star2lte.hcd`, `BCM.hcd` |
+| `calliope_sram.bin`, `calliope_iva.bin`, `calliope_dram.bin` | `/lib/firmware/calliope_*.bin` |
 
-`regulatory.db` + `.p7s` come from vendored `third_party/s9plus/firmware/`
-(wireless-regdb, ISC).
-
-## Wi-Fi rename at kernel build time
+Check your phone with:
 
 ```
-bcmdhd_sta.bin_b2   -> brcm/brcmfmac4361-pcie.bin
-nvram.txt_r02a_b2   -> brcm/brcmfmac4361-pcie.txt
-bcmdhd_clm.blob     -> brcm/brcmfmac4361-pcie.clm_blob
+ls /vendor/firmware
 ```
+
+`scripts/extract-firmware.sh` only explains this. It does not download or copy
+anything into the repository.
+
+### Provenance
+
+The files on the phone come from Samsung's stock firmware for the Galaxy S9+
+(SM-G965F, star2lte) and belong to Samsung and Broadcom. StarArch does not
+redistribute them and gives no licence for them. The method (mount `VENDOR`
+read-only and use its firmware at runtime) follows the approach of
+[ztOS](https://github.com/Zerone-Laboratories/ztOS) by Zerone Laboratories.
+
+## Română
+
+**În acest depozit nu este livrat niciun blob de firmware. Firmware-ul nu este
+livrat cu StarArch. Firmware-ul este încărcat doar în citire din partiția
+`VENDOR` a telefonului TĂU, la pornire, ca în ztOS. StarArch nu distribuie
+firmware Samsung / Broadcom. Dacă nu ai `VENDOR` original, WiFi/BT nu vor
+funcționa.**
+
+StarArch păstrează partiția `VENDOR` originală pe telefon. Instalatorul scrie
+doar în `BOOT` și `USERDATA`. Nu scrie niciodată în `VENDOR`, `MODEM`, `EFS`
+sau `PERSIST`. Instalatorul se oprește cu eroare dacă lipsește `VENDOR`.
+
+La pornire:
+
+1. Initramfs găsește partiția cu numele GPT `VENDOR` și o montează **doar în
+   citire** la `/vendor`.
+2. Creează legături în `/lib/firmware` către fișierele telefonului (de exemplu
+   `/lib/firmware/brcm/brcmfmac4361-pcie.bin`). Fișierul NVRAM este copiat în
+   RAM fără terminații de rând Windows (CRLF), pentru că driverul Wi-Fi nu
+   acceptă CRLF. Nimic nu este copiat în `USERDATA`.
+3. Serviciul systemd `stararch-firmware.service` face aceeași verificare și
+   încarcă modulul Wi-Fi `brcmfmac` după ce legăturile există.
+4. Driverele Wi-Fi, Bluetooth și DSP audio apelează `request_firmware()` și
+   citesc fișierele din `/vendor/firmware` prin aceste legături.
+5. Dacă lipsește `VENDOR`, pornirea continuă. În jurnal apare:
+   `VENDOR not found - WiFi/BT/DSP firmware not loaded. Restore stock VENDOR. See firmware/README.md`
+   Wi-Fi, Bluetooth și sunetul DSP nu funcționează în acest caz.
+
+Fișierul `regulatory.db` vine din pachetul `wireless-regdb` (licență ISC) al
+Arch Linux ARM, instalat la build. Nu este stocat în acest depozit.
+
+### Fișiere așteptate pe partiția `VENDOR` originală
+
+| În `/vendor/firmware/` (original) | Folosit de StarArch ca |
+|---|---|
+| `bcmdhd_sta.bin_b2` | `/lib/firmware/brcm/brcmfmac4361-pcie.bin` |
+| `nvram.txt_r02a_b2` (sau `nvram.txt_r02b_b2`, `nvram.txt_murata_r041_b2`) | `/lib/firmware/brcm/brcmfmac4361-pcie.txt` |
+| `bcmdhd_clm.blob` | `/lib/firmware/brcm/brcmfmac4361-pcie.clm_blob` |
+| `bcm4361B2_semco.hcd` | `/lib/firmware/brcm/BCM4361B2.hcd`, `BCM.samsung,star2lte.hcd`, `BCM.hcd` |
+| `calliope_sram.bin`, `calliope_iva.bin`, `calliope_dram.bin` | `/lib/firmware/calliope_*.bin` |
+
+Verifică telefonul cu:
+
+```
+ls /vendor/firmware
+```
+
+`scripts/extract-firmware.sh` doar explică acest lucru. Nu descarcă și nu copiază
+nimic în depozit.
