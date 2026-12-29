@@ -17,6 +17,14 @@ on:
         description: 'Optional SSH public key for user `stararch` (public key only)'
         required: false
         default: ''
+      full_apps:
+        description: 'Full Phosh/GNOME app set (settings, software, files, browser, maps, ...). false = minimal'
+        required: false
+        default: 'true'
+      enable_gpu:
+        description: 'Enable Mali-G72 (Panfrost) + DECON in the DTS/kernel (untested on star2lte; set false for the display-safe boot)'
+        required: false
+        default: 'true'
       build_id:
         description: 'Build identifier'
         required: false
@@ -27,6 +35,9 @@ on:
       - '.github/workflows/stararch-build.yml'
       - 'scripts/**'
       - 'third_party/s9plus/**'
+      - 'third_party/audio/**'
+      - 'third_party/bluetooth/**'
+      - 'rootfs/**'
       - 'kernel/**'
       - 'initramfs/**'
       - 'ci/**'
@@ -46,6 +57,8 @@ jobs:
   # ---------------------------------------------------------------- rootfs ---
   arch_rootfs:
     name: Arch Linux ARM rootfs (STARARCH ext4 + root.img.xz)
+    # The rootfs needs the exact kernel release + modules built by kernel_boot.
+    needs: kernel_boot
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -63,13 +76,19 @@ jobs:
           diff /tmp/expected-sha /tmp/actual-sha || { echo "ERROR: STARARCH.yaml changed"; exit 1; }
           git diff --exit-code -- STARARCH.yaml
 
+      - name: Download stararch-modules (audio + Bluetooth, exact kernel)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: stararch-modules
+          path: build/modules-artifact
+
       - name: Install build dependencies (no bsdtar; libarchive-tools provides it; no Ubuntu rootfs)
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             e2fsprogs xz-utils zstd curl git ca-certificates \
             libarchive-tools uidmap qemu-user-static binfmt-support rsync python3 \
-            zip unzip
+            kmod zip unzip
           sudo systemctl restart systemd-binfmt || true
           sudo update-binfmts --enable qemu-aarch64 || true
           sudo mount --make-rprivate /
@@ -81,10 +100,19 @@ jobs:
         env:
           STARARCH_BUILD_ID: ${{ inputs.build_id || github.run_id }}
           STARARCH_SSH_PUBLIC_KEY: ${{ inputs.ssh_public_key || '' }}
+          FULL_APPS_IN: ${{ inputs.full_apps }}
         run: |
           mkdir -p build
+          if [ "${FULL_APPS_IN:-true}" = false ]; then FULL_APPS=0; else FULL_APPS=1; fi
+          REL=$(sed -n 's/^kernel_release=//p' build/modules-artifact/modules-metadata.txt | head -n1)
+          [ -n "$REL" ] || { echo "ERROR: modules metadata has no kernel_release"; exit 1; }
+          echo "kernel release for rootfs: $REL"
           sudo -E env PATH="$PATH" STARARCH_BUILD_ID="$STARARCH_BUILD_ID" \
             STARARCH_SSH_PUBLIC_KEY="$STARARCH_SSH_PUBLIC_KEY" \
+            STARARCH_MODULES_DIR="$GITHUB_WORKSPACE/build/modules-artifact" \
+            STARARCH_KERNEL_RELEASE="$REL" \
+            STARARCH_REQUIRE_AUDIO_BT=1 \
+            STARARCH_FULL_APPS="$FULL_APPS" \
             bash scripts/build-rootfs.sh "$GITHUB_WORKSPACE/build/root.img"
           sudo chown -R "$(id -u):$(id -g)" build
 
@@ -141,8 +169,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison flex libssl-dev libelf-dev make git cpio zstd xz-utils curl python3 \
-            ca-certificates zip unzip
-          command -v python3 dtc || true
+            kmod ca-certificates zip unzip
+          command -v python3 dtc depmod modinfo || true
 
       - name: Fetch pinned ARM GNU toolchain (no Ubuntu kernel; own toolchain)
         run: |
@@ -178,25 +206,50 @@ jobs:
             https://dl.twrp.me/star2lte/twrp-3.3.1-0-star2lte.img
           echo '5b5d2290940203316024a94581107ffad17670bb2f596fd27ef483d3d2685994  stock/STAR2LTE-RECOVERY.img' | sha256sum -c -
 
-      - name: Firmware checksums (vendored BCM4361; no download from other repo)
+      - name: Firmware checksums (vendored BCM4361 + ABOX + Bluetooth; no download from other repo)
         run: |
           cat firmware/SHA256SUMS.txt
-          ( cd firmware && sha256sum -c SHA256SUMS.txt )
+          sha256sum -c firmware/SHA256SUMS.txt
           test -s third_party/s9plus/firmware/regulatory.db
           test -s third_party/s9plus/firmware/regulatory.db.p7s
 
       - name: Build StarArch star2lte kernel + uniLoader + mkboot (own vendored port; fallback recovery)
         env:
           STARARCH_BUILD_ID: ${{ inputs.build_id || github.run_id }}
+          ENABLE_GPU: ${{ inputs.enable_gpu }}
         run: |
+          GPU_FLAGS=()
+          if [ "${ENABLE_GPU:-true}" != false ]; then GPU_FLAGS=(--gpu --decon); fi
           bash scripts/build-kernel.sh stararch-star2lte-boot \
             --device star2lte \
             --fallback recovery \
-            --power --touch --cpufreq --gpu --decon --wlan
+            --power --touch --cpufreq --wlan "${GPU_FLAGS[@]}"
           cp out/stararch-star2lte-boot.img build/boot-s9plus.img
           cp out/stararch-star2lte-boot.config build/boot-s9plus.config 2>/dev/null || true
           cp out/stararch-star2lte-boot.dts build/boot-s9plus.dts 2>/dev/null || true
           cp out/stararch-star2lte-boot.cmdline build/boot-s9plus.cmdline 2>/dev/null || true
+
+      - name: Verify BCM4361 PCIe Wi-Fi is enabled in the built artifacts
+        run: |
+          set -euo pipefail
+          grep -Fq 'status = "okay"; /* WLAN-STATUS */' build/boot-s9plus.dts
+          test "$(grep -c 'samsung,noirq-resume;' build/boot-s9plus.dts)" -ge 2
+          for sym in PCI PCI_MSI PCIE_DW PCIE_DW_HOST PCIE_EXYNOS9810 WLAN WIRELESS CFG80211 BRCMUTIL BRCMFMAC BRCMFMAC_PCIE; do
+            grep -qx "CONFIG_${sym}=y" build/boot-s9plus.config
+          done
+
+      - name: Build audio (ABOX + microphone), Bluetooth and microSD modules for this kernel
+        run: |
+          bash scripts/build-modules.sh
+          cat build/modules/modules-metadata.txt
+
+      - name: Upload stararch-modules artifact (exact kernel; sound + Bluetooth + microSD)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: stararch-modules
+          if-no-files-found: error
+          compression-level: 0
+          path: build/modules
 
       - name: Verify raw kernel Image ARM64 magic + DTB star2lte
         run: |
@@ -285,8 +338,7 @@ jobs:
       - name: Install packaging tools + shellcheck
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends zip unzip xz-utils sha256sum e2fsprogs shellcheck python3 || \
-          sudo apt-get install -y --no-install-recommends zip unzip xz-utils e2fsprogs shellcheck python3
+          sudo apt-get install -y --no-install-recommends zip unzip xz-utils e2fsprogs shellcheck python3 kmod util-linux
 
       - name: Verify STARARCH.yaml unchanged
         run: echo "$STARARCH_SPEC_SHA256  STARARCH.yaml" | sha256sum -c -
@@ -303,11 +355,39 @@ jobs:
           name: stararch-kernel
           path: build/kernel-artifact
 
+      - name: Download stararch-modules metadata (exact kernel sound + Bluetooth)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: stararch-modules
+          path: build/modules-artifact
+
       - name: Source tests on updater shell + package format
         run: |
           sh -n scripts/stararch-update-binary.sh
           shellcheck -S error -s sh scripts/stararch-update-binary.sh || true   # syntax check; warnings already gated in build
-          bash -n scripts/make-twrp-zip.sh scripts/build-kernel.sh scripts/build-rootfs.sh
+          bash -n scripts/make-twrp-zip.sh scripts/build-kernel.sh scripts/build-rootfs.sh scripts/build-modules.sh
+          python3 -m py_compile third_party/bluetooth/patch-btbcm.py kernel/configure-star2lte-dts.py
+          tmp=$(mktemp -d)
+          DTS=third_party/s9plus/src/mainline-dts/exynos9810-star2lte.dts
+          python3 kernel/configure-star2lte-dts.py "$DTS" "$tmp/recovery.dts" --ufs --power --touch --gpu --decon --wlan --fallback recovery
+          grep -Fq '0x1406080c 0x12345674' "$tmp/recovery.dts"
+          grep -Fq 'status = "okay"; /* WLAN-STATUS */' "$tmp/recovery.dts"
+          test "$(grep -c 'samsung,noirq-resume;' "$tmp/recovery.dts")" -ge 2
+          python3 - "$tmp/recovery.dts" <<'PY'
+          import pathlib, sys
+          text = pathlib.Path(sys.argv[1]).read_text()
+          for node, child in (("pinctrl_fsys1", "pcie0_clkreq:"), ("pinctrl_peric0", "hsi2c10_bus:")):
+              start = text.index(f"&{node} {{")
+              end = text.index("\n};", start)
+              block = text[start:end]
+              assert block.index("samsung,noirq-resume;") < block.index(child), f"{node}: property placed after subnode"
+          PY
+          python3 kernel/configure-star2lte-dts.py "$DTS" "$tmp/boot.dts" --ufs --power --touch --gpu --decon --wlan --fallback boot
+          grep -Fq '0x1406080c 0x12345670' "$tmp/boot.dts"
+          python3 kernel/configure-star2lte-dts.py "$DTS" "$tmp/safe-default.dts" --fallback recovery
+          grep -Fq 'samsung,star2lte' "$tmp/safe-default.dts"
+          rm -rf "$tmp"
+          sh -n rootfs/overlay/usr/local/sbin/stararch-doctor
           bash scripts/test-update-binary.sh
 
       - name: Assemble + verify StarArch-star2lte-TWRP.zip
@@ -342,7 +422,35 @@ jobs:
 
           # no split outputs
           [ "$(find release-assets -maxdepth 1 -name 'StarArch-star2lte-TWRP*' | wc -l)" -ge 2 ]
-          ! ls release-assets/*.z*[0-9][0-9] release-assets/*.part* 2>/dev/null
+          split=$(find release-assets -maxdepth 1 \( -name '*.z[0-9][0-9]' -o -name '*.part*' \) -print -quit)
+          [ -z "$split" ]
+
+          REL=$(sed -n 's/^kernel_release=//p' build/modules-artifact/modules-metadata.txt | head -n1)
+          [ -n "$REL" ]
+          MNT=$(mktemp -d)
+          trap 'sudo umount "$MNT" 2>/dev/null || true; rmdir "$MNT" 2>/dev/null || true' EXIT
+          sudo mount -o ro,loop build/rootfs-artifact/root.img "$MNT"
+
+          # The PCIe/BCM4361 path and its userspace dependencies must survive packaging.
+          for bin in iw lspci wpa_supplicant kgx; do
+            test -x "$MNT/usr/bin/$bin"
+          done
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
+          grep -q "^PasswordAuthentication yes$" "$MNT/etc/ssh/sshd_config.d/10-stararch.conf"
+          test -s "$MNT/usr/lib/modules/$REL/extra/snd-zrn-abox.ko"
+          test -s "$MNT/usr/lib/modules/$REL/extra/zrn-bt.ko"
+          test -s "$MNT/usr/lib/firmware/calliope_sram.bin"
+          test -s "$MNT/usr/lib/firmware/brcm/BCM4361B2.hcd"
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/ztoscirrusaudio.service"
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/zrn-bluetooth.service"
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/bluetooth.service"
+          test -L "$MNT/etc/systemd/user/default.target.wants/pipewire.service"
+          modinfo -F vermagic "$MNT/usr/lib/modules/$REL/extra/snd-zrn-abox.ko"
+          vm=$(modinfo -F vermagic "$MNT/usr/lib/modules/$REL/extra/snd-zrn-abox.ko" | awk '{print $1}')
+          [ "$vm" = "$REL" ]
+          sudo umount "$MNT"
+          rmdir "$MNT"
+          trap - EXIT
 
       - name: Upload StarArch-star2lte-TWRP.zip + sha256 sidecar (no splitting; no Actions-only fallback)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4

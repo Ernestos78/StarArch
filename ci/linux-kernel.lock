@@ -1,0 +1,23 @@
+# Pinned kernel + vendor provenance (audit trail; built in GitHub Actions only).
+kernel_upstream=https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
+kernel_release=v7.1
+kernel_commit=8cd9520d35a6c38db6567e97dd93b1f11f185dc6
+kernel_commit_source=tag_v7.1_peeled_commit
+kernel_tag_object=b3f94b2b3f3e51ab880a51fc6510e1dafba654ed
+kernel_config_base=defconfig+star2lte+s9plus_port+stararch_cmdline
+kernel_localversion=-stararch
+dts=arch/arm64/boot/dts/exynos/exynos9810-star2lte-zt.dts
+dtb=exynos9810-star2lte-zt.dtb
+board_dts=exynos9810-star2lte
+uniloader_defconfig=star2lte_defconfig
+uniloader_source=vendored third_party/s9plus/bootloader/uniLoader
+s9plus_port=vendored third_party/s9plus
+s9plus_port_upstream=https://github.com/SheroAbi/galaxy-s9plus-mainline-linux.git (submodule origin recorded for provenance; NOT fetched at build time)
+s9plus_port_pinned_commit=bcee6014fc2e44a4c4f1c34bca0a880d4b543ec3
+s9plus_vendored_from_ztOS=ztOS-star2lte third_party/s9plus + ztOS kernel patches, commit 4a347f3
+twrp_reference=https://dl.twrp.me/star2lte/twrp-3.3.1-0-star2lte.img
+twrp_reference_sha256=5b5d2290940203316024a94581107ffad17670bb2f596fd27ef483d3d2685994
+twrp_reference_sha256_source=STARARCH.yaml boot_image_requirements current_reference_template
+boot_output=boot-s9plus.img
+boot_size_limit_bytes=57671680
+kernel_revision_policy=pin_release_or_commit_and_record_exact_sha

@@ -1,0 +1,648 @@
+#!/usr/bin/env bash
+# StarArch rootfs for Samsung Galaxy S9+ star2lte (SM-G965F), aarch64.
+#
+# Build REAL Arch Linux ARM (ArchLinuxARM-aarch64-latest.tar.gz) - NOT Ubuntu,
+# NOT Android/Halium. Signature-verified, digest-locked tarball. Chroot provision
+# with QEMU user static + pacman (DisableSandbox for build-time inside chroot on
+# hosts without Landlock; on real hardware sandbox stays enabled).
+#
+# Output: ext4 image, label STARARCH, 4096 blocks, sparse, /etc/stararch-release
+# + executable /sbin/init. Image first-boot grows filesystem. No flashing.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+B="$ROOT/build"
+R="$B/rootfs"
+OUT_IMG="${1:-$B/root.img}"
+BINARY="$ROOT/ci/archlinuxarm-signing-key.asc"
+LOCK="$ROOT/ci/archlinuxarm-rootfs.lock"
+IMAGE_SIZE="${STARARCH_ROOTFS_SIZE:-6G}"
+
+[ "$(id -u)" = 0 ] || { echo "run as root (GHA sudo)" >&2; exit 1; }
+
+# --- lock file ---------------------------------------------------------------
+[ -s "$LOCK" ] || { echo "missing $LOCK" >&2; exit 1; }
+# shell-style key=value, no secrets
+# shellcheck disable=SC1090
+. "$LOCK"
+
+archive_url="${archive_url:-https://archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz}"
+archive_sha256="${archive_sha256:-}"
+detached_signature_url="${detached_signature_url:-${archive_url}.sig}"
+signing_key_fingerprint="${signing_key_fingerprint:-68B3537F39A313B3E574D06777193F152BDBE6A6}"
+
+[ -n "$archive_sha256" ] || { echo "archive_sha256 not pinned in $LOCK" >&2; exit 1; }
+[ -s "$BINARY" ] || { echo "missing signing key $BINARY" >&2; exit 1; }
+
+TAR="$B/dl/ArchLinuxARM-aarch64-latest.tar.gz"
+SIG="$TAR.sig"
+mkdir -p "$B/dl"
+
+echo "=== fetch signature-verified Arch Linux ARM AArch64 tarball ==="
+curl -fsSL -o "$TAR" "$archive_url"
+curl -fsSL -o "$SIG" "$detached_signature_url"
+
+echo "=== verify SHA256 (locked) ==="
+echo "$archive_sha256  $TAR" | sha256sum -c -
+
+echo "=== verify GPG signature + pinned fingerprint ==="
+GPGHOME=$(mktemp -d); chmod 700 "$GPGHOME"
+export GNUPGHOME="$GPGHOME"
+gpg --no-default-keyring --batch --quiet --keyserver keyserver.ubuntu.com 2>/dev/null || true
+gpg --batch --quiet --import "$BINARY"
+# ensure key fingerprint matches the pinned value
+gpg --batch --with-colons --fingerprint \
+	| awk -F: '/^fpr:/{print $10; exit}' > "$B/dl/keyfingerprint.actual"
+actual_fpr=$(cat "$B/dl/keyfingerprint.actual")
+echo "actual fingerprint:   $actual_fpr"
+echo "required fingerprint: $signing_key_fingerprint"
+if [ "$(echo "$actual_fpr" | tr 'a-f' 'A-F')" != "$(echo "$signing_key_fingerprint" | tr 'a-f' 'A-F')" ]; then
+	echo "ERROR: vendored key fingerprint mismatch" >&2; exit 1
+fi
+
+if ! gpg_status=$(gpg --status-fd=1 --verify "$SIG" "$TAR" 2>/dev/null); then
+	echo "$gpg_status" >&2
+	echo "ERROR: GPG verification failed" >&2; exit 1
+fi
+validsig=$(printf '%s\n' "$gpg_status" | sed -n 's/^\[GNUPG:\] VALIDSIG \([A-F0-9a-f]*\).*/\1/p' | head -n1)
+echo "VALIDSIG fingerprint: ${validsig:-<none>}"
+if [ "$(echo "${validsig:-}" | tr 'a-f' 'A-F')" != "$(echo "$signing_key_fingerprint" | tr 'a-f' 'A-F')" ]; then
+	echo "ERROR: signature not made by pinned key $signing_key_fingerprint" >&2
+	printf '%s\n' "$gpg_status" | grep -E 'BADSIG|ERRSIG|VALIDSIG' >&2 || true
+	exit 1
+fi
+
+echo "=== extract as root, preserving numeric owners + xattrs + ACLs ==="
+for p in proc sys dev run; do
+	if mountpoint -q "$R/$p" 2>/dev/null; then umount -R "$R/$p" || umount -l "$R/$p"; fi
+done
+chmod -R u+rwX "$R" 2>/dev/null || true
+rm -rf "$R"
+mkdir -p "$R"
+bsdtar -xpf "$TAR" -C "$R" --numeric-owner --xattrs --acls
+
+echo "=== qemu user static ==="
+QEMU=""
+for q in /usr/bin/qemu-aarch64-static /usr/bin/qemu-aarch64 /bin/qemu-aarch64-static; do
+	if [ -x "$q" ]; then QEMU="$q"; break; fi
+done
+[ -n "$QEMU" ] || QEMU=$(command -v qemu-aarch64-static || command -v qemu-aarch64 || true)
+[ -n "$QEMU" ] || { echo "qemu-aarch64-static not found" >&2; exit 1; }
+cp "$QEMU" "$R/usr/bin/qemu-aarch64-static" 2>/dev/null || true
+
+echo "=== pacman build configuration (DisableSandbox inside disposable chroot build root) ==="
+PCONF="$R/etc/pacman.conf"
+[ -s "$PCONF" ] || { echo "missing $PCONF" >&2; exit 1; }
+cp -a "$PCONF" "$PCONF.stararch-backup"
+grep -q '^DisableSandbox' "$PCONF" ||
+	sed -i '/^\[options\]/a DisableSandbox' "$PCONF"
+grep -q '^DisableSandbox' "$PCONF" || { echo "cannot set DisableSandbox" >&2; exit 1; }
+# CheckSpace maps the cache dir to a mount point through /proc/mounts, which has no
+# entry for "/" inside a plain chroot ("could not determine cachedir mount point").
+# The build host has the space; keep the check for the shipped pacman.conf only.
+sed -i 's/^CheckSpace/#CheckSpace/' "$PCONF"
+if grep -Eq '^#?DownloadUser' "$PCONF"; then
+	sed -i 's/^#*DownloadUser.*/DownloadUser = root/' "$PCONF"
+else
+	sed -i '/^\[options\]/a DownloadUser = root' "$PCONF"
+fi
+
+mount -t proc proc "$R/proc"
+mount -t sysfs sysfs "$R/sys"
+mount --bind /dev "$R/dev"
+mount -t tmpfs tmpfs "$R/run"
+# The ALARM tarball's /etc/resolv.conf is normally a symlink into /run (which
+# is now a fresh tmpfs), so DNS inside the chroot would be dead. Copy the
+# runner's working resolver instead.
+rm -f "$R/etc/resolv.conf"
+cp -L /etc/resolv.conf "$R/etc/resolv.conf"
+[ -s "$R/etc/resolv.conf" ] || { echo "ERROR: empty resolv.conf in chroot" >&2; exit 1; }
+
+cleanup() {
+	set +e
+	umount -R "$R/run" 2>/dev/null || umount -l "$R/run" 2>/dev/null
+	umount -R "$R/dev" 2>/dev/null || umount -l "$R/dev" 2>/dev/null
+	umount "$R/sys" 2>/dev/null || umount -l "$R/sys" 2>/dev/null
+	umount "$R/proc" 2>/dev/null || umount -l "$R/proc" 2>/dev/null
+}
+trap cleanup EXIT
+
+echo "=== provision StarArch in chroot ==="
+cat > "$R/tmp/stararch-provision.sh" <<'PROV'
+#!/bin/sh
+set -eu
+export LC_ALL=C
+export HOME=/root
+
+PACKAGES="
+base systemd networkmanager openssh sudo e2fsprogs kmod
+iw pciutils wpa_supplicant gnome-console
+bluez bluez-utils mesa weston udisks2
+phosh phoc squeekboard
+pipewire pipewire-pulse pipewire-alsa wireplumber rtkit alsa-utils lsp-plugins-ladspa
+usbutils cloud-guest-utils
+seatd greetd
+"
+
+pacman-key --init
+pacman-key --populate archlinuxarm
+pacman -Syyu --noconfirm
+
+# Full Phosh/GNOME mobile app set (everything is optional: a name that the
+# configured Arch Linux ARM repos do not carry is skipped, not fatal).
+FULL_APPS_FLAG=$(cat /tmp/stararch-full-apps 2>/dev/null || echo 1)
+FULL_APPS=""
+if [ "$FULL_APPS_FLAG" != 0 ]; then
+	FULL_APPS="
+	gnome-text-editor nautilus gnome-calculator gnome-clocks gnome-contacts
+	gnome-calendar gnome-weather gnome-maps gnome-system-monitor gnome-disk-utility
+	gnome-characters gnome-font-viewer gnome-keyring gnome-themes-extra
+	adwaita-icon-theme loupe papers evince epiphany firefox showtime totem
+	xdg-desktop-portal xdg-desktop-portal-gnome xdg-user-dirs
+	gvfs gvfs-mtp gvfs-smb gvfs-afc flatpak
+	noto-fonts noto-fonts-emoji ttf-dejavu
+	phosh-mobile-settings feedbackd calls
+	htop nano vim git wget curl man-db bash-completion"
+fi
+# Vulkan (PanVK) for the Mali-G72: always requested, optional if the repo lacks it.
+VULKAN_PKGS="vulkan-panfrost vulkan-icd-loader vulkan-tools mesa-utils"
+SENSOR_PKGS="iio-sensor-proxy lm_sensors upower power-profiles-daemon gnome-settings-daemon zram-generator"
+OPTIONAL_PACKAGES=""
+for optional_pkg in gnome-control-center gnome-software $VULKAN_PKGS $SENSOR_PKGS $FULL_APPS; do
+	if pacman -Si "$optional_pkg" >/dev/null 2>&1; then
+		OPTIONAL_PACKAGES="$OPTIONAL_PACKAGES $optional_pkg"
+	else
+		echo "INFO: optional package $optional_pkg is unavailable in configured Arch Linux ARM aarch64 repos."
+	fi
+done
+
+echo "=== verify required AArch64 packages exist in configured repos ==="
+for p in $PACKAGES $OPTIONAL_PACKAGES; do
+	if ! pacman -Si "$p" >/dev/null 2>&1; then
+		echo "ERROR: package not available for aarch64: $p" >&2
+		exit 1
+	fi
+done
+
+pacman -S --noconfirm --needed $PACKAGES $OPTIONAL_PACKAGES
+
+echo "=== BlueZ: power the controller on boot ==="
+if [ -f /etc/bluetooth/main.conf ]; then
+	sed -i 's/^#\?AutoEnable *=.*/AutoEnable = true/' /etc/bluetooth/main.conf
+	grep -qi '^AutoEnable *= *true' /etc/bluetooth/main.conf || \
+		printf '\n[Policy]\nAutoEnable = true\n' >> /etc/bluetooth/main.conf
+fi
+
+echo "=== remove distribution kernel + headers; StarArch uses its own boot ==="
+for k in linux-aarch64 linux-aarch64-headers linux-aarch64-z16 linux; do
+	if pacman -Q "$k" >/dev/null 2>&1; then pacman -Rns --noconfirm "$k" || true; fi
+done
+
+echo "=== pacman version locks: keep distribution kernel out of future upgrades ==="
+if grep -q '^#\?IgnorePkg' /etc/pacman.conf; then
+	sed -i 's/^#\?IgnorePkg *=.*/IgnorePkg   = linux-aarch64 linux-aarch64-headers linux-firmware/' /etc/pacman.conf
+else
+	sed -i '/^\[options\]/a IgnorePkg   = linux-aarch64 linux-aarch64-headers linux-firmware' /etc/pacman.conf
+fi
+
+echo "=== account policy: no shared defaults ==="
+passwd -l root
+# lock + remove ALARM defaults
+if id alarm >/dev/null 2>&1; then
+	passwd -l alarm || true
+	userdel -r alarm 2>/dev/null || true
+fi
+if ! id stararch >/dev/null 2>&1; then
+	useradd -m -G wheel -s /bin/bash stararch
+fi
+passwd -l stararch
+
+# sudo for wheel, no shared password
+mkdir -p /etc/sudoers.d
+printf '%%wheel ALL=(ALL:ALL) ALL\n' > /etc/sudoers.d/10-stararch-wheel
+chmod 440 /etc/sudoers.d/10-stararch-wheel
+
+# SSH: password or key for stararch; root cannot log in over SSH
+mkdir -p /etc/ssh/sshd_config.d
+cat > /etc/ssh/sshd_config.d/10-stararch.conf <<'SSHCFG'
+PermitRootLogin no
+PermitEmptyPasswords no
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AllowAgentForwarding no
+AllowTcpForwarding no
+X11Forwarding no
+PermitTunnel no
+AllowUsers stararch
+SSHCFG
+
+rm -f /etc/ssh/ssh_host_*   # regenerated on first boot by sshdgenkeys
+truncate -s0 /etc/machine-id
+rm -f /var/lib/dbus/machine-id
+
+# hardware rescue + battery honesty
+mkdir -p /var/lib/stararch
+
+pacman -Scc --noconfirm || true
+PROV
+echo "${STARARCH_FULL_APPS:-1}" > "$R/tmp/stararch-full-apps"
+chmod +x "$R/tmp/stararch-provision.sh"
+chroot "$R" /tmp/stararch-provision.sh
+
+# One password for the whole system: root, stararch (console, SSH, sudo).
+# Override with STARARCH_PASSWORD; set it empty to keep the accounts locked.
+STARARCH_PASSWORD="${STARARCH_PASSWORD-1234}"
+if [ -n "$STARARCH_PASSWORD" ]; then
+	printf 'root:%s\nstararch:%s\n' "$STARARCH_PASSWORD" "$STARARCH_PASSWORD" | chroot "$R" chpasswd
+fi
+
+echo "=== StarArch hardware overlay: audio + Bluetooth + PipeWire ==="
+if [ -d "$ROOT/rootfs/overlay" ]; then
+	cp -a "$ROOT/rootfs/overlay/." "$R/"
+fi
+chmod 755 "$R/usr/local/sbin/"* 2>/dev/null || true
+mkdir -p "$R/etc/stararch"
+chroot "$R" usermod -aG audio,bluetooth,video,input,render stararch 2>/dev/null || true
+
+echo "=== firmware: calliope DSP, BCM4361 Bluetooth, Wi-Fi backup ==="
+mkdir -p "$R/usr/lib/firmware/brcm"
+for f in "$ROOT"/firmware/calliope_*.bin; do
+	[ -s "$f" ] && install -m644 "$f" "$R/usr/lib/firmware/"
+done
+# S9+ stock DSP firmware, when the user has extracted it from VENDOR.img,
+# goes in firmware/star2lte/ and overrides the S9 base files above.
+if [ -d "$ROOT/firmware/star2lte" ]; then
+	for f in "$ROOT"/firmware/star2lte/calliope_*.bin; do
+		[ -s "$f" ] && install -m644 "$f" "$R/usr/lib/firmware/"
+	done
+fi
+if [ -s "$ROOT/firmware/bcm4361B2_semco.hcd" ]; then
+	install -m644 "$ROOT/firmware/bcm4361B2_semco.hcd" \
+		"$R/usr/lib/firmware/brcm/BCM4361B2.hcd"
+	install -m644 "$ROOT/firmware/bcm4361B2_semco.hcd" \
+		"$R/usr/lib/firmware/brcm/BCM.samsung,star2lte.hcd"
+	install -m644 "$ROOT/firmware/bcm4361B2_semco.hcd" \
+		"$R/usr/lib/firmware/brcm/BCM.samsung,starlte.hcd"
+fi
+for pair in bcmdhd_sta.bin_b2:brcmfmac4361-pcie.bin \
+	nvram.txt_r02a_b2:brcmfmac4361-pcie.txt bcmdhd_clm.blob:brcmfmac4361-pcie.clm_blob; do
+	src=${pair%%:*}; dst=${pair#*:}
+	[ -s "$ROOT/firmware/$src" ] && install -m644 "$ROOT/firmware/$src" "$R/usr/lib/firmware/brcm/$dst"
+done
+
+echo "=== kernel modules for this exact kernel ==="
+KREL="${STARARCH_KERNEL_RELEASE:-}"
+if [ -n "${STARARCH_MODULES_DIR:-}" ]; then
+	if [ -z "$KREL" ] && [ -s "$STARARCH_MODULES_DIR/modules-metadata.txt" ]; then
+		KREL=$(sed -n 's/^kernel_release=//p' "$STARARCH_MODULES_DIR/modules-metadata.txt" | head -n1)
+	fi
+	[ -n "$KREL" ] || { echo "ERROR: kernel release unknown" >&2; exit 1; }
+	SRC_MOD="$STARARCH_MODULES_DIR/lib/modules/$KREL"
+	[ -d "$SRC_MOD" ] || { echo "ERROR: modules for $KREL missing in $STARARCH_MODULES_DIR" >&2; exit 1; }
+	mkdir -p "$R/usr/lib/modules/$KREL"
+	cp -a "$SRC_MOD/." "$R/usr/lib/modules/$KREL/"
+	depmod -b "$R" "$KREL"
+	[ -s "$R/usr/lib/modules/$KREL/extra/snd-zrn-abox.ko" ] || { echo "ERROR: audio module missing" >&2; exit 1; }
+	[ -s "$R/usr/lib/modules/$KREL/extra/zrn-bt.ko" ] || { echo "ERROR: Bluetooth module missing" >&2; exit 1; }
+	[ -s "$R/usr/lib/modules/$KREL/extra/dw_mmc-exynos.ko" ] || { echo "ERROR: microSD module missing" >&2; exit 1; }
+else
+	echo "WARNING: STARARCH_MODULES_DIR not set: image has no audio/Bluetooth modules" >&2
+	if [ "${STARARCH_REQUIRE_AUDIO_BT:-0}" = 1 ]; then exit 1; fi
+fi
+
+echo "=== StarArch identity ==="
+cp -a "$R/etc/os-release" "$R/etc/os-release.alarm.bak" 2>/dev/null || true
+cat > "$R/etc/os-release" <<OS
+NAME="StarArch"
+PRETTY_NAME="StarArch star2lte (Arch Linux ARM)"
+ID=stararch
+ID_LIKE=arch
+BUILD_ID="${STARARCH_BUILD_ID:-gha}"
+VARIANT="Samsung Galaxy S9+ SM-G965F star2lte"
+VARIANT_ID=star2lte
+HOME_URL="https://github.com/Ernestos78/stararch"
+DOCUMENTATION_URL="https://github.com/Ernestos78/stararch"
+SUPPORT_URL="https://github.com/Ernestos78/stararch/issues"
+BUG_REPORT_URL="https://github.com/Ernestos78/stararch/issues"
+OS
+cat > "$R/etc/stararch-release" <<OS
+NAME="StarArch"
+OS_ID=stararch
+BASE="Arch Linux ARM aarch64"
+TARGET=star2lte
+MODEL="Samsung Galaxy S9+"
+MODEL_NUMBER=SM-G965F
+SOC="Exynos 9810 (S5E9810)"
+KERNEL="mainline Linux + star2lte port (StarArch build)"
+BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+BUILD_ID="${STARARCH_BUILD_ID:-local-gha}"
+NOT_HARDWARE_VERIFIED=1
+OS
+[ -s "$R/etc/stararch-release" ]
+
+echo "stararch" > "$R/etc/hostname"
+cat > "$R/etc/hosts" <<'EOF'
+127.0.0.1 localhost
+::1       localhost
+127.0.1.1 stararch.localdomain stararch
+EOF
+
+echo "=== fstab ==="
+cat > "$R/etc/fstab" <<'EOF'
+# StarArch star2lte - root on GPT PARTNAME=USERDATA, mounted ext4 by initramfs.
+# Left intentionally empty; root remount uses the already-mounted root.
+EOF
+
+echo "=== services ==="
+# Phosh via greetd, autologin as stararch (graphical.target is the default).
+# Console (serial ttyGS0) and SSH stay available if the display fails.
+ln -sf /usr/lib/systemd/system/graphical.target "$R/etc/systemd/system/default.target"
+mkdir -p "$R/etc/greetd" "$R/etc/systemd/system/graphical.target.wants" "$R/etc/systemd/system/multi-user.target.wants"
+cat > "$R/etc/greetd/config.toml" <<'CFG'
+[terminal]
+vt = 1
+
+[default_session]
+command = "phosh-session"
+user = "stararch"
+
+[initial_session]
+command = "phosh-session"
+user = "stararch"
+CFG
+ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/display-manager.service"
+ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/graphical.target.wants/greetd.service"
+# Persistent journal: the log of a crash/reboot on battery survives the restart.
+mkdir -p "$R/var/log/journal" "$R/etc/systemd/journald.conf.d"
+printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\nSyncIntervalSec=5s\n' > "$R/etc/systemd/journald.conf.d/50-stararch.conf"
+# No swap + 5.4 GiB RAM: a browser (Epiphany/Firefox) can use 2+ GiB. Compressed RAM swap.
+printf '[zram0]\nzram-size = ram / 2\ncompression-algorithm = zstd\nswap-priority = 100\n' > "$R/etc/systemd/zram-generator.conf"
+# Brown-out guard: on battery the 2.7 GHz big cores + GPU peak can reset the phone.
+# Optional: cap every cpufreq policy above STARARCH_CPU_MAX_KHZ (empty by default = no cap). Edit /etc/default/stararch-power
+# (or `systemctl disable stararch-power-limit`) to change/remove it.
+mkdir -p "$R/usr/local/sbin" "$R/etc/default"
+printf '# Empty = no CPU limit (default). Set e.g. 1800000 to cap if the phone resets on battery.\nSTARARCH_CPU_MAX_KHZ=\n' > "$R/etc/default/stararch-power"
+cat > "$R/usr/local/sbin/stararch-power-limit" <<'PWR'
+#!/bin/sh
+[ -r /etc/default/stararch-power ] && . /etc/default/stararch-power
+cap="${STARARCH_CPU_MAX_KHZ:-}"
+[ -n "$cap" ] || exit 0
+for p in /sys/devices/system/cpu/cpufreq/policy*; do
+	[ -w "$p/scaling_max_freq" ] || continue
+	max=$(cat "$p/cpuinfo_max_freq" 2>/dev/null || echo 0)
+	[ "$max" -gt "$cap" ] && echo "$cap" > "$p/scaling_max_freq"
+done
+exit 0
+PWR
+chmod +x "$R/usr/local/sbin/stararch-power-limit"
+cat > "$R/etc/systemd/system/stararch-power-limit.service" <<'PWRU'
+[Unit]
+Description=StarArch CPU frequency cap (brown-out guard)
+After=sysinit.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/stararch-power-limit
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+PWRU
+mkdir -p "$R/etc/systemd/system/multi-user.target.wants"
+ln -sf /etc/systemd/system/stararch-power-limit.service "$R/etc/systemd/system/multi-user.target.wants/stararch-power-limit.service"
+# PanVK is still flagged experimental for Bifrost (G72) in Mesa: it only loads with this switch.
+mkdir -p "$R/etc/environment.d"
+printf 'PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1\n' > "$R/etc/environment.d/50-panvk.conf"
+grep -q '^PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=' "$R/etc/environment" 2>/dev/null ||
+	printf 'PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1\n' >> "$R/etc/environment"
+ln -sf /usr/lib/systemd/system/seatd.service "$R/etc/systemd/system/multi-user.target.wants/seatd.service"
+mkdir -p "$R/etc/systemd/system/multi-user.target.wants" "$R/etc/systemd/system/getty.target.wants"
+ln -sf /usr/lib/systemd/system/NetworkManager.service "$R/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
+ln -sf /usr/lib/systemd/system/sshd.service "$R/etc/systemd/system/multi-user.target.wants/sshd.service"
+ln -sf /usr/lib/systemd/system/sshdgenkeys.service "$R/etc/systemd/system/multi-user.target.wants/sshdgenkeys.service"
+ln -sf /usr/lib/systemd/system/serial-getty@.service "$R/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service"
+
+# audio + Bluetooth + microSD at boot (audio first, then the controller, then BlueZ)
+for u in ztoscirrusaudio.service zrn-bluetooth.service zrn-bluetooth-addr.service stararch-sdcard.service; do
+	if [ -f "$R/etc/systemd/system/$u" ]; then
+		ln -sf "/etc/systemd/system/$u" "$R/etc/systemd/system/multi-user.target.wants/$u"
+	fi
+done
+if [ -f "$R/usr/lib/systemd/system/bluetooth.service" ]; then
+	ln -sf /usr/lib/systemd/system/bluetooth.service "$R/etc/systemd/system/multi-user.target.wants/bluetooth.service"
+fi
+if [ -f "$R/usr/lib/systemd/system/udisks2.service" ]; then
+	ln -sf /usr/lib/systemd/system/udisks2.service "$R/etc/systemd/system/multi-user.target.wants/udisks2.service"
+fi
+# PipeWire/WirePlumber for the stararch user at login (SSH or Phosh).
+mkdir -p "$R/etc/systemd/user/default.target.wants" "$R/etc/systemd/user/sockets.target.wants"
+for u in pipewire.service pipewire-pulse.service wireplumber.service; do
+	if [ -f "$R/usr/lib/systemd/user/$u" ]; then
+		ln -sf "/usr/lib/systemd/user/$u" "$R/etc/systemd/user/default.target.wants/$u"
+	fi
+done
+for u in pipewire.socket pipewire-pulse.socket; do
+	if [ -f "$R/usr/lib/systemd/user/$u" ]; then
+		ln -sf "/usr/lib/systemd/user/$u" "$R/etc/systemd/user/sockets.target.wants/$u"
+	fi
+done
+
+for t in sleep suspend hibernate hybrid-sleep suspend-then-hibernate; do
+	ln -sf /dev/null "$R/etc/systemd/system/$t.target"
+done
+rm -f "$R/etc/systemd/system/sysinit.target.wants/systemd-firstboot.service" 2>/dev/null || true
+
+# first-boot grow + usb gadget + phosh helper
+mkdir -p "$R/usr/local/sbin" "$R/var/lib/stararch"
+
+cat > "$R/usr/local/sbin/stararch-growfs" <<'EOS'
+#!/bin/sh
+set -eu
+src=$(findmnt -n -o SOURCE /)
+[ -n "$src" ] || exit 0
+part=$(readlink -f "$src" 2>/dev/null || echo "$src")
+[ -b "$part" ] || exit 0
+resize2fs "$part" || echo "stararch-growfs: resize2fs $part failed" >&2
+EOS
+chmod 755 "$R/usr/local/sbin/stararch-growfs"
+
+cat > "$R/etc/systemd/system/stararch-growfs.service" <<'EOS'
+[Unit]
+Description=StarArch first boot: grow root ext4 to USERDATA
+After=local-fs.target
+ConditionPathExists=!/var/lib/stararch/growfs.done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/stararch-growfs
+ExecStartPost=/bin/mkdir -p /var/lib/stararch
+ExecStartPost=/bin/touch /var/lib/stararch/growfs.done
+
+[Install]
+WantedBy=multi-user.target
+EOS
+ln -sf /etc/systemd/system/stararch-growfs.service "$R/etc/systemd/system/multi-user.target.wants/stararch-growfs.service"
+
+cat > "$R/usr/local/sbin/stararch-usb-gadget" <<'EOS'
+#!/bin/sh
+set -eu
+mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config 2>/dev/null || true
+g=/sys/kernel/config/usb_gadget/stararch
+[ -d "$g" ] && exit 0
+
+i=0
+while [ -z "$(ls /sys/class/udc 2>/dev/null)" ] && [ "$i" -lt 40 ]; do
+	i=$((i + 1)); sleep 0.25
+done
+udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
+[ -n "$udc" ] || { echo "no UDC"; exit 1; }
+
+mkdir -p "$g"
+echo 0x1d6b > "$g/idVendor"
+echo 0x0104 > "$g/idProduct"
+mkdir -p "$g/strings/0x409" "$g/configs/c.1/strings/0x409"
+echo "StarArch" > "$g/strings/0x409/manufacturer"
+echo "StarArch star2lte" > "$g/strings/0x409/product"
+echo star2lte > "$g/strings/0x409/serialnumber"
+echo "ncm+acm" > "$g/configs/c.1/strings/0x409/configuration"
+mkdir -p "$g/functions/ncm.usb0" "$g/functions/acm.GS0"
+echo 02:5a:42:00:00:01 > "$g/functions/ncm.usb0/dev_addr" 2>/dev/null || true
+echo 02:5a:42:00:00:02 > "$g/functions/ncm.usb0/host_addr" 2>/dev/null || true
+ln -s "$g/functions/ncm.usb0" "$g/configs/c.1/" 2>/dev/null || true
+ln -s "$g/functions/acm.GS0" "$g/configs/c.1/" 2>/dev/null || true
+echo "$udc" > "$g/UDC"
+EOS
+chmod 755 "$R/usr/local/sbin/stararch-usb-gadget"
+
+cat > "$R/etc/systemd/system/stararch-usb-gadget.service" <<'EOS'
+[Unit]
+Description=StarArch USB gadget (NCM + ACM serial)
+After=sys-kernel-config.mount
+Wants=sys-kernel-config.mount
+ConditionPathExists=/sys/class/udc
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/stararch-usb-gadget
+
+[Install]
+WantedBy=multi-user.target
+EOS
+ln -sf /etc/systemd/system/stararch-usb-gadget.service "$R/etc/systemd/system/multi-user.target.wants/stararch-usb-gadget.service"
+
+cat > "$R/usr/local/sbin/stararch-enable-phosh" <<'EOS'
+#!/bin/sh
+set -eu
+echo "Only run after DRM, touch, GPU, seat tests pass on real star2lte."
+systemctl enable seatd
+# greetd autologin to Phosh session
+mkdir -p /etc/greetd
+if [ -f /etc/greetd/config.toml ]; then cp -a /etc/greetd/config.toml /etc/greetd/config.toml.bak; fi
+cat > /etc/greetd/config.toml <<CFG
+[terminal]
+vt = 7
+
+[default_session]
+user = "stararch"
+command = "phosh-session"
+CFG
+systemctl set-default graphical.target
+systemctl enable greetd
+echo "Set a password for stararch or configure keys, then reboot."
+EOS
+chmod 755 "$R/usr/local/sbin/stararch-enable-phosh"
+
+# SSH key injection (no embedded private keys; user-supplied public key only)
+if [ -n "${STARARCH_SSH_PUBLIC_KEY:-}" ]; then
+	key="${STARARCH_SSH_PUBLIC_KEY}"
+	case "$key" in
+	ssh-ed25519\ *|ssh-rsa\ *|ecdsa-sha2-*\ *|sk-*\ *) : ;;
+	*) echo "ERROR: STARARCH_SSH_PUBLIC_KEY does not look like a public key" >&2; exit 1 ;;
+	esac
+	mkdir -p "$R/home/stararch/.ssh"
+	printf '%s\n' "$key" > "$R/home/stararch/.ssh/authorized_keys"
+	chmod 700 "$R/home/stararch/.ssh"
+	chmod 600 "$R/home/stararch/.ssh/authorized_keys"
+fi
+# chown with numeric ids from generated /etc/passwd
+st_uid=$(grep '^stararch:' "$R/etc/passwd" | cut -d: -f3 || echo 1000)
+st_gid=$(grep '^stararch:' "$R/etc/passwd" | cut -d: -f4 || echo 1000)
+chown -R "$st_uid:$st_gid" "$R/home/stararch"
+
+echo "=== clean provision script + package caches ==="
+rm -f "$R/tmp/stararch-provision.sh" "$R/tmp/stararch-full-apps"
+find "$R/var/cache/pacman/pkg" -mindepth 1 -delete 2>/dev/null || true
+find "$R/var/log" -type f -exec truncate -s0 {} + 2>/dev/null || true
+
+echo "=== package versions (exact) ==="
+mkdir -p "$ROOT/build"
+chroot "$R" pacman -Q 2>/dev/null | sort > "$ROOT/build/packages-stararch.txt" || true
+wc -l "$ROOT/build/packages-stararch.txt"
+
+cleanup; trap - EXIT
+
+echo "=== mkfs.ext4 STARARCH ==="
+mkdir -p "$(dirname "$OUT_IMG")"
+if mountpoint -q "$R" 2>/dev/null; then umount -R "$R"; fi
+rm -f "$OUT_IMG"
+truncate -s "$IMAGE_SIZE" "$OUT_IMG"
+mkfs.ext4 -F -L STARARCH -b 4096 -d "$R" "$OUT_IMG"
+echo "=== read-only e2fsck on unmounted image ==="
+e2fsck -fn "$OUT_IMG"
+
+echo "=== read-only image inspection ==="
+MNT=$(mktemp -d)
+mount -o ro,norecovery,loop "$OUT_IMG" "$MNT" 2>/dev/null || mount -o ro,loop "$OUT_IMG" "$MNT"
+[ -s "$MNT/etc/stararch-release" ] || { echo "missing marker" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/sbin/init" ] || { echo "missing /sbin/init" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/os-release" ] || { echo "missing os-release" >&2; umount "$MNT"; exit 1; }
+grep -q '^ID=stararch' "$MNT/etc/os-release" || { echo "os-release ID not stararch" >&2; umount "$MNT"; exit 1; }
+for bin in iw lspci wpa_supplicant kgx; do
+	[ -x "$MNT/usr/bin/$bin" ] || { echo "missing required userspace command: $bin" >&2; umount "$MNT"; exit 1; }
+done
+for bin in gnome-control-center gnome-software; do
+	if [ -x "$MNT/usr/bin/$bin" ]; then
+		echo "optional desktop command installed: $bin"
+	else
+		echo "optional desktop command unavailable: $bin"
+	fi
+done
+[ -L "$MNT/etc/systemd/system/multi-user.target.wants/NetworkManager.service" ] || {
+	echo "NetworkManager is not enabled" >&2; umount "$MNT"; exit 1;
+}
+grep -q '^PasswordAuthentication yes' "$MNT/etc/ssh/sshd_config.d/10-stararch.conf" || {
+	echo "SSH password authentication must be enabled (password 1234)" >&2; umount "$MNT"; exit 1;
+}
+[ -x "$MNT/usr/lib/systemd/systemd" ] || [ -x "$MNT/sbin/init" ] || true
+if [ "${STARARCH_REQUIRE_AUDIO_BT:-0}" = 1 ]; then
+	[ -n "${KREL:-}" ] || { echo "missing kernel release for audio/BT checks" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/modules/$KREL/extra/snd-zrn-abox.ko" ] || { echo "no audio module in image" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/modules/$KREL/extra/zrn-bt.ko" ] || { echo "no Bluetooth module in image" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/modules/$KREL/extra/dw_mmc-exynos.ko" ] || { echo "no microSD module in image" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/firmware/calliope_sram.bin" ] || { echo "no calliope DSP firmware in image" >&2; umount "$MNT"; exit 1; }
+	[ -s "$MNT/usr/lib/firmware/brcm/BCM4361B2.hcd" ] || { echo "no Bluetooth firmware in image" >&2; umount "$MNT"; exit 1; }
+	[ -L "$MNT/etc/systemd/system/multi-user.target.wants/ztoscirrusaudio.service" ] || { echo "audio service not enabled" >&2; umount "$MNT"; exit 1; }
+	[ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-sdcard.service" ] || { echo "microSD service not enabled" >&2; umount "$MNT"; exit 1; }
+	[ -L "$MNT/etc/systemd/system/multi-user.target.wants/bluetooth.service" ] || { echo "BlueZ not enabled" >&2; umount "$MNT"; exit 1; }
+	[ -L "$MNT/etc/systemd/user/default.target.wants/pipewire.service" ] || { echo "PipeWire not enabled" >&2; umount "$MNT"; exit 1; }
+fi
+umount "$MNT"; rmdir "$MNT"
+
+# record hashes + sizes
+( cd "$(dirname "$OUT_IMG")" && sha256sum "$(basename "$OUT_IMG")" ) > "$OUT_IMG.sha256"
+{
+	echo "image=$OUT_IMG"
+	echo "label=STARARCH block_size=4096 fs=ext4 sparse=1"
+	echo "uncompressed_bytes=$(stat -c %s "$OUT_IMG")"
+	echo "min_userdata_capacity_check=preflight_TWRP_blockdev_getsize64_required"
+	echo "archlinuxarm_tarball_url=$archive_url"
+	echo "archlinuxarm_tarball_sha256=$archive_sha256"
+	echo "archlinuxarm_signing_key_fingerprint=$signing_key_fingerprint"
+	echo "packages_file=$ROOT/build/packages-stararch.txt"
+	echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+} > "$ROOT/build/rootfs-build-metadata.txt"
+
+echo "ROOTFS_OK $OUT_IMG"
+ls -lh "$OUT_IMG"
