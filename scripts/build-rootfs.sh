@@ -259,7 +259,7 @@ fi
 
 echo "=== StarArch hardware overlay: audio + Bluetooth + PipeWire ==="
 if [ -d "$ROOT/rootfs/overlay" ]; then
-	cp -a "$ROOT/rootfs/overlay/." "$R/"
+	cp -a --no-preserve=ownership "$ROOT/rootfs/overlay/." "$R/"
 fi
 chmod 755 "$R/usr/local/sbin/"* 2>/dev/null || true
 mkdir -p "$R/etc/stararch"
@@ -347,6 +347,13 @@ cat > "$R/etc/hosts" <<'EOF'
 ::1       localhost
 127.0.1.1 stararch.localdomain stararch
 EOF
+
+# USB cable networking: DHCP server on usb0, so "ssh stararch@172.16.42.1" works.
+mkdir -p "$R/etc/systemd/system/multi-user.target.wants"
+ln -sf /usr/lib/systemd/system/systemd-networkd.service "$R/etc/systemd/system/multi-user.target.wants/systemd-networkd.service"
+ln -sf /etc/systemd/system/stararch-charge.service "$R/etc/systemd/system/multi-user.target.wants/stararch-charge.service"
+# StarArch wallpaper as the system default (the user can still change it).
+chroot "$R" dconf update || echo "WARNING: dconf update failed, default wallpaper not set" >&2
 
 echo "=== fstab ==="
 cat > "$R/etc/fstab" <<'EOF'
