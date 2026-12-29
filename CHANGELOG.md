@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased (stability and daily use, 2026-12-29)
+- Kernel: fix sensor Kconfig names (`IIO_ST_LSM6DSX*`); enable `PM_DEVFREQ`, `DEVFREQ_GOV_SIMPLE_ONDEMAND`, `HZ_300`, `PREEMPT`, `DMA_SHARED_BUFFER`, `SYNC_FILE`; disable lockdep/KASAN/UBSAN/SLUB debug; set default governor `schedutil` on cmdline
+- Kernel: detect `VIDEO_EXYNOS_MFC` in the tree and enable V4L2 M2M only if present; no MFC board node exists, so hardware decode is documented as BLOCKED
+- GPU: Panfrost stays built-in; `stararch-gpu.service` sets simple_ondemand, never overclocks; Vulkan/PanVK disabled (`VK_DRIVER_FILES=/nonexistent`), Vulkan package removed
+- Display: 2x scaling and 2 minute idle delay in dconf; manual rotation script `stararch-rotate` plus launcher (`wlr-randr`)
+- Thermal: 75C soft CPU cap (80% of stock max), 85C warning, 95C poweroff; `/etc/stararch/thermal.conf` updated
+- System: journald 100M, coredump limits, systemd watchdog 60s, oomd limits, protect Phosh/Phoc from OOM kill, swappiness 180, NetworkManager power-save off and no connectivity check
+- Video: install mpv, ffmpeg, v4l-utils, GStreamer, glmark2, wlr-randr when available; add `/etc/mpv/mpv.conf`; add `scripts/test-video.sh`
+- Firefox policy forces software video decode; Chromium Wayland/GLES flags added
+- `stararch-doctor --full`: CPU temp, GPU, video, RAM/zram, battery, Wi-Fi/BT, failed units, dmesg errors
+- `scripts/test-stability.sh --full`: 60s stress-ng with peak temperature, glmark2-es2, video test, post-test kernel errors
+- README: GPU/display/Phosh, video, rotation, thermal/battery/suspend and stability sections
+
 ## Unreleased (hardware enablement, 2026-12-29)
 - Kernel: add `--sensors` flag enabling IIO, IIO_SYSFS_TRIGGER, LSM6DSX (accel+gyro), AK8975 (compass), IIO_ST_PRESS (pressure), NXP NCI NFC, LED class and thermal/cpufreq cooling options
 - Rootfs: install iio-sensor-proxy, gpsd/geoclue, neard, libcamera tools, gnome-camera and stress-ng when Arch Linux ARM has them

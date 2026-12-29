@@ -31,12 +31,17 @@ Tested on a single phone. "Builds in CI" does not mean "works on hardware".
 | Fingerprint | BLOCKED_BY_BLOB: vendor HAL / TrustZone, no native driver |
 | Camera (main and selfie) | BLOCKED_BY_BLOB + BLOCKED_BY_NO_MAINLINE_DRIVER: no Exynos9810 FIMC-IS/CSIS mainline driver, proprietary ISP/sensor firmware |
 | Flash / torch | UNVERIFIED: needs LED class device; no mainline MAX77705 LED/flash driver |
-| CPU frequency, thermal, battery guard, zram | experimental, unverified |
-| GPU (Panfrost, Mali-G72) and display | experimental, unverified |
+| CPU frequency (schedutil, EAS), thermal guard, battery guard, zram | experimental, unverified |
+| GPU (Panfrost, Mali-G72), devfreq simple_ondemand | experimental, unverified; no overclock |
+| Video playback | software H.264/H.265/VP9 through ffmpeg/mpv; hardware decode BLOCKED (no MFC driver/node) |
+| Video hardware decode (Exynos9810 MFC) | BLOCKED_BY_NO_MAINLINE_DRIVER: no MFC board node/driver; no blob added |
+| Display scaling 2x, manual rotation | experimental, unverified (`stararch-rotate`) |
+| Phosh 60 fps / vsync | unverified; Vulkan/PanVK disabled to avoid crashes |
 | Bluetooth, audio, microSD | in progress, unverified |
 | Vibrator / haptics, notification LED | UNVERIFIED: needs board LED/haptic node |
 | Buttons (Power, Volume, Bixby = KEY_CAMERA) | works (basic input) |
-| Suspend / deep idle | known risk, unverified (sleep targets stay masked) |
+| Suspend to RAM / deep idle | known risk, unverified; sleep targets stay masked, no s2idle claim |
+| System stability (journald 100M, coredump limit, oomd, fstrim, watchdog) | configured, needs real S9+ test |
 | GNOME Settings and Software | planned |
 | Cellular modem | out of scope |
 
@@ -74,11 +79,11 @@ this repository.** If `VENDOR` is missing, the installer stops with an error.
 
 ## <img src="assets/icons/wifi.svg" width="28" align="center" alt=""> Sensors
 
-The kernel enables IIO and the standard sensor drivers (`LSM6DSX` accel + gyro,
-`AK8975` compass, `IIO_ST_PRESS` pressure), and the rootfs installs
-`iio-sensor-proxy` with `stararch-sensors.service` and udev rules. `Phosh`
-rotates the screen and uses auto-brightness through that proxy when a sensor
-appears.
+Sensors are **BLOCKED_BY_BCM4775_HUB**. The kernel enables IIO and the
+standard sensor drivers (`IIO_ST_LSM6DSX`, `AK8975`, `IIO_ST_PRESS`), and the
+rootfs installs `iio-sensor-proxy` with `stararch-sensors.service` and udev
+rules, but no sensor can appear without a BCM4775 hub driver. Screen rotation
+is manual through `stararch-rotate` (see below).
 
 On the Galaxy S9+ the sensors are behind the Broadcom **BCM4775 sensor hub**
 (SSP). Mainline Linux has **no driver for that hub** (it needs Samsung's
@@ -111,6 +116,70 @@ Exynos9810 mainline driver exists. No blob is shipped or added.
 
 Test with `scripts/test-camera.sh`. `libcamera` tools are installed only if the
 Arch Linux ARM repos carry them.
+
+## <img src="assets/icons/gpu.svg" width="28" align="center" alt=""> GPU, display and Phosh
+
+- Panfrost (Mali-G72) is built into the kernel (`=y`). The GPU devfreq uses
+  `simple_ondemand` (`stararch-gpu.service`). There is **no overclock**: the
+  scripts never write frequencies above the stock OPP table.
+- PanVK (Vulkan) is **disabled** and no Vulkan package is installed. Mesa
+  Panfrost stays on stable OpenGL ES 3.1 to avoid GPU crashes.
+- Explicit sync support (`DMA_SHARED_BUFFER`, `SYNC_FILE`) is enabled.
+- A hung Panfrost job is reset by the kernel and logged to the journal. A
+  hard wedge is caught by the hardware watchdog (`RuntimeWatchdogSec=60`).
+- Display uses 2x scaling on 1440x2960, with fractional scaling off. Manual
+  rotation uses `wlr-randr`:
+
+```sh
+stararch-rotate portrait      # native portrait
+stararch-rotate landscape     # 90 degrees
+stararch-rotate auto-off      # rotation off (no gyro)
+stararch-rotate toggle
+stararch-rotate status
+```
+
+A **Rotate screen** launcher is in the app grid. Rotation freezes cannot be
+fixed without real hardware logs.
+
+## <img src="assets/icons/terminal.svg" width="28" align="center" alt=""> Video
+
+Hardware video decode on the Exynos9810 needs the MFC block. Mainline has no
+star2lte MFC board node/driver; the new `VIDEO_EXYNOS_MFC` driver is enabled
+only if the kernel tree has it and a node exists. No firmware blob is shipped.
+Software decode is the supported path (ffmpeg NEON, mpv `hwdec=auto`,
+`vo=gpu`, `profile=fast`).
+
+| Format | State | Decode |
+|---|---|---|
+| H.264 1080p | works (software) | SW; hardware BLOCKED |
+| H.265 / HEVC 1080p | works (software) | SW; hardware BLOCKED |
+| VP9 1080p | works (software) | SW; hardware BLOCKED |
+| YouTube / browser video | partial; 720p/1080p software | SW; Firefox HW decode locked off |
+| Hardware MFC decode | BLOCKED_BY_NO_MAINLINE_DRIVER | - |
+
+Test with `scripts/test-video.sh` and `scripts/test-stability.sh --full`.
+
+## <img src="assets/icons/terminal.svg" width="28" align="center" alt=""> Stability, battery and suspend
+
+- CPU governor defaults to `schedutil`; EAS and energy model are enabled; no
+  overclock and no performance governor.
+- Thermal guard: 75C soft cap (80% of stock max), 85C warning, 95C clean
+  poweroff. Edit `/etc/stararch/thermal.conf`.
+- Battery guard: 80% charge limit where the charger supports it, 15% warning,
+  5% safe shutdown. Edit `/etc/stararch/battery.conf`.
+- zram uses zstd at 50% of RAM, `vm.swappiness=180`; `systemd-oomd` is enabled
+  and Phosh/Phoc are protected from OOM kill (`OOMScoreAdjust=-500`).
+- journald limit is 100 MB; coredumps are limited; `fstrim.timer` runs weekly;
+  the root filesystem is mounted `noatime`; NetworkManager skips the
+  connectivity check.
+- Hardware watchdog is pet by systemd (`RuntimeWatchdogSec=60`). Kernel
+  `panic=5` reboots after a panic. `PREEMPT` and `HZ=300` are enabled.
+- **Suspend is not enabled.** Suspend/resume is broken in the reference port,
+  and arm64 s2idle is not proven here. Sleep targets stay masked. Auto screen
+  off is set to 2 minutes through Phosh idle delay. Do not enable suspend
+  until a real phone test passes.
+- NetworkManager disables Wi-Fi power save. BlueZ and PipeWire/A-Box audio
+  stay enabled; A2DP and mic need a real S9+ test.
 
 ## <img src="assets/icons/terminal.svg" width="28" align="center" alt=""> First login
 

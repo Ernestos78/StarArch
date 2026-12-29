@@ -146,9 +146,9 @@ kernel:
       validation: hardware_only
     - name: GPU
       driver: Panfrost_for_Mali_G72
-      state: documented_working_in_reference_repo_on_star2lte
-      limitation: Panfrost_needs_custom_board_clock_rail_and_power_domain_setup
-      validation: render_node_and_render_test_on_hardware
+      state: built_into_kernel_y; devfreq_governor_simple_ondemand_via_stararch-gpu.service; no_overclock; Vulkan_PanVK_disabled
+      limitation: Panfrost_needs_custom_board_clock_rail_and_power_domain_setup; OpenGL_ES_only
+      validation: render_node_and_render_test_on_hardware (glmark2-es2, dmesg panfrost errors = 0)
     - name: touchscreen
       controller: Samsung_S6SY761
       state: documented_touch_input_in_reference_boot; verify_exact_StarArch_device_tree_and_firmware
@@ -202,7 +202,7 @@ kernel:
       validation: host_detects_network_interface_and_console
     - name: battery_and_charging
       components: MAX17042_gauge_and_MAX77705_charger
-      state: MAX77705_charging_and_MAX17042_gauge_documented_working_in_reference; revalidate_in_StarArch
+      state: MAX77705_charging_and_MAX17042_gauge_documented_working_in_reference; battery_guard_80pct_limit_15pct_warn_5pct_poweroff; revalidate_in_StarArch
       validation: battery_capacity_voltage_current_and_safe_charging_on_hardware
     - name: audio
       state: >-
@@ -247,14 +247,19 @@ kernel:
         added. Flash/torch needs a LED class device; no mainline MAX77705
         flash driver is confirmed. See README.md Camera table.
     - name: suspend_and_deep_idle
-      state: known_risk
-      note: Keep suspend disabled until wake sources and resume are verified.
+      state: known_risk; sleep_targets_masked; freeze_or_s2idle_not_proven_on_arm64_star2lte; auto_screen_off_120s_only
+      note: Suspend/resume is broken in the reference port. Do not enable suspend until wake sources and resume are verified on a real phone.
 
   additional_device_features:
     - name: CPU_frequency_thermal_and_power_domains
       hardware: Exynos_M3_and_Cortex_A55_clusters
       kernel_support: cpufreq_cpuidle_thermal_sensors_cooling_clocks_regulators_PM_domains
-      state: partial_reference_work_exists; audit_DTS_and_validate_each_cluster
+      state: schedutil_default; EAS_ENERGY_MODEL; no_overclock; no_performance_governor; thermal_guard_75C_cap_85C_warn_95C_poweroff; PREEMPT; HZ_300; needs_hardware_validation
+    - name: hardware_video_decode_MFC
+      hardware: Exynos9810_MFC
+      state: blocked_by_no_mainline_driver; no_star2lte_MFC_board_node_or_driver; VIDEO_EXYNOS_MFC_enabled_only_if_present_in_tree; no_firmware_shipped
+      software_fallback: ffmpeg_NEON_software_decode_for_H264_HEVC_VP9; mpv_hwdec_auto_vo_gpu_profile_fast; Firefox_hardware_decode_locked_off; GStreamer_ffmpeg_plugins
+      validation: scripts/test-video.sh; 1080p_software_playback_and_no_dropped_frames_on_hardware
     - name: SoC_buses_and_pinctrl
       components: GPIO_pinctrl_I2C_SPI_UART_DMA_and_interrupt_controllers
       state: enable_only_controllers_used_by_verified_star2lte_board_nodes
@@ -337,6 +342,12 @@ kernel:
     - name: notification_LED
       state: unverified; LED_class_enabled; no_board_LED_node_yet
       validation: Linux_LED_class_brightness_and_trigger_interfaces
+    - name: manual_screen_rotation
+      state: implemented_unverified; stararch-rotate_script_with_wlr-randr; portrait_landscape_auto-off; no_gyro_dependency
+      validation: stararch-rotate_portrait_landscape_toggle_and_no_freeze_on_hardware
+    - name: system_stability_services
+      state: configured_unverified; journald_100M; coredump_256M; systemd_watchdog_60s; oomd_limits; Protect_Phosh_OOM; zram_zstd_50pct; swappiness_180; fstrim_weekly; noatime; NetworkManager_connectivity_off
+      validation: systemctl --failed = 0; scripts/test-stability.sh --full
     - name: microSD
       hardware: hybrid_SIM_microSD_slot_on_supported_variants; up_to_400_GB_reported
       mainline_status: >-
@@ -357,7 +368,7 @@ kernel:
       validation: identify_receiver_and_read_charge_status
     - name: display_brightness_and_power
       hardware: AMOLED_DSI_panel_without_conventional_backlight
-      state: display_port_exists; brightness_and_power_sequence_need_validation
+      state: display_port_exists; scaling_2x; fractional_scaling_off; idle_delay_120s; brightness_and_power_sequence_need_validation
       validation: brightness_range_and_repeated_screen_on_off_tests
     - name: watchdog_reboot_and_crash_logs
       components: Exynos_watchdog_reset_pstore_and_ramoops
