@@ -1,53 +1,88 @@
-<p align="center"><img src="assets/logo.svg" width="112" alt="StarArch logo"></p>
+<p align="center"><img src="assets/logo.svg" width="128" alt="StarArch logo"></p>
 <h1 align="center">StarArch</h1>
-<p align="center">Native Arch Linux ARM with a mainline kernel for the Samsung Galaxy S9+ (SM-G965F, <code>star2lte</code>, Exynos 9810).<br>No Android userspace, no Halium, no chroot.</p>
+<p align="center"><b>Real Arch Linux ARM on the Samsung Galaxy S9+.</b><br>
+Mainline Linux kernel, Phosh mobile shell, no Android userspace.</p>
+<p align="center"><code>SM-G965F</code> · <code>star2lte</code> · <code>Exynos 9810</code> · experimental</p>
 
-## Status
+## <img src="assets/icons/open-source.svg" width="28" align="center" alt=""> Purpose
 
-Experimental hobby project. Tested on one phone.
+The Galaxy S9+ is still capable hardware, but its official software support has ended. StarArch wants to give it a second life as a small, open Linux computer:
 
-| What | State |
+- **A normal Linux system.** systemd, pacman and a mainline-based kernel instead of Android. No Halium, proot, Termux or chroot.
+- **Less e-waste.** Keep a working phone useful as a Linux handheld, a pocket server or a development board.
+- **Learning in the open.** Document how a mainline kernel is brought up on the Exynos 9810, so others can reuse the work.
+- **Reproducible builds.** The whole system is built by GitHub Actions from this repository.
+
+It is **not** a daily-driver phone: cellular (calls, SMS, mobile data) and cameras are deliberately out of scope.
+
+## <img src="assets/icons/phone.svg" width="28" align="center" alt=""> Status
+
+Tested on a single phone. "Builds in CI" does not mean "works on hardware".
+
+| Feature | State |
 |---|---|
-| Boot into Arch Linux ARM with Phosh | works |
+| Boot into Arch Linux ARM | works |
+| Phosh interface | works |
 | Wi-Fi | works |
-| GPU (Panfrost, Mali-G72), Bluetooth, audio, sensors, GNSS, NFC, fingerprint, microSD | work in progress or unverified |
-| Cellular modem, cameras | out of scope |
+| GPU (Panfrost, Mali-G72) and display | experimental, unverified |
+| Bluetooth, audio, microSD | in progress, unverified |
+| GNSS, sensors, NFC, fingerprint | planned or in progress |
+| GNOME Settings and Software | planned |
+| Cellular modem, cameras, flash | out of scope |
 
-"Builds in CI" does not mean "works on hardware".
+## <img src="assets/icons/kernel.svg" width="28" align="center" alt=""> How it works
 
-## Warning
+```
+Samsung bootloader -> uniLoader -> Linux 7.1 (mainline + star2lte support)
+                   -> initramfs -> Arch Linux ARM (USERDATA) -> Phosh
+```
 
-- Flashing **erases all data on USERDATA** and replaces the BOOT partition. Back up BOOT, USERDATA and EFS first.
-- Only for **SM-G965F**. Not for the Snapdragon model or the S9.
-- You need an unlocked bootloader and TWRP. Unlocking trips Knox permanently.
-- Default password for `root` and `stararch` is **1234** and SSH password login is on. **Change it** (`passwd`) before using the phone on any network.
-- You flash at your own risk.
+| Part | What it is |
+|---|---|
+| Kernel | upstream Linux v7.1 plus vendored star2lte drivers and device tree |
+| Boot shim | [uniLoader](https://github.com/ivoszbg/uniLoader) |
+| Root filesystem | Arch Linux ARM (aarch64), systemd, NetworkManager, OpenSSH |
+| Interface | Phosh, Phoc, squeekboard |
+| Installer | TWRP flashable zip, writes only BOOT and USERDATA |
 
-## Install
+## <img src="assets/icons/download.svg" width="28" align="center" alt=""> Install
 
-1. Get the `stararch-twrp-installer` artifact from the latest successful [build](../../actions/workflows/stararch-build.yml) (or run the workflow yourself).
-2. Unzip the download and copy `StarArch-star2lte-TWRP.zip` to a microSD card or USB OTG drive (not internal storage, it gets erased).
-3. In TWRP: Install, select the zip, then reboot.
+> **Warning**
+> Installing **erases all data on the phone** (USERDATA) and replaces BOOT. Back up BOOT, USERDATA and EFS first. Only for **SM-G965F**, not the Snapdragon S9+ or the S9. You flash at your own risk.
 
-## Build
+1. Unlock the bootloader (this trips Knox permanently) and install TWRP.
+2. Download the `stararch-twrp-installer` artifact from a successful [build](../../actions/workflows/stararch-build.yml).
+3. Unzip the download and copy `StarArch-star2lte-TWRP.zip` to a microSD card or USB OTG drive (internal storage gets erased).
+4. In TWRP choose **Install**, select the zip, then reboot.
 
-Everything is built by GitHub Actions: run **stararch-build** from the Actions tab. Specification: [STARARCH.yaml](STARARCH.yaml).
+The installer checks the device model and verifies what it writes.
 
-## Layout
+## <img src="assets/icons/terminal.svg" width="28" align="center" alt=""> First login
+
+Default password for `root` and `stararch` is **1234**, and SSH password login is enabled.
+**Change it right away** with `passwd` (for both users), before putting the phone on a network you do not trust.
+
+## <img src="assets/icons/gpu.svg" width="28" align="center" alt=""> Build it yourself
+
+Fork the repository, open **Actions**, run **stararch-build**. Optional inputs include your SSH **public** key. The design specification is [STARARCH.yaml](STARARCH.yaml).
 
 | Path | Content |
 |---|---|
 | `kernel/` | kernel patches and device tree preparation |
 | `initramfs/` | early init |
-| `rootfs/` | files added to the Arch root filesystem |
+| `rootfs/` | files added to the root filesystem |
 | `scripts/` | build and packaging scripts |
 | `third_party/` | vendored board support |
 | `firmware/` | device firmware blobs (proprietary) |
 
+## <img src="assets/icons/wifi.svg" width="28" align="center" alt=""> Contributing
+
+Test reports from real SM-G965F phones are the most useful help. Open an issue with the build you flashed, what worked, and `dmesg` / `journalctl -b` output (remove Wi-Fi names, passwords and other personal data first).
+
 ## Credits
 
-Board support comes from the [star2lte mainline port](https://github.com/SheroAbi/galaxy-s9plus-mainline-linux) by way of ztOS, plus [uniLoader](https://github.com/ivoszbg/uniLoader), [Linux](https://kernel.org) and [Arch Linux ARM](https://archlinuxarm.org).
+Board support comes from the [star2lte mainline port](https://github.com/SheroAbi/galaxy-s9plus-mainline-linux) by way of ztOS, plus [uniLoader](https://github.com/ivoszbg/uniLoader), [Linux](https://kernel.org), [Arch Linux ARM](https://archlinuxarm.org) and [Phosh](https://phosh.mobi).
 
 ## License
 
-GPL-2.0-only for the project's own code. Firmware blobs are **not** covered. See [NOTICE.md](NOTICE.md).
+The project's own code is **GPL-2.0-only**, see [LICENSE](LICENSE). Firmware blobs are **not** covered, see [NOTICE.md](NOTICE.md). StarArch is not affiliated with Samsung or Arch Linux.
