@@ -1,0 +1,29 @@
+#!/bin/sh
+# StarArch GPU setup: put the Mali-G72 (Panfrost) devfreq into simple_ondemand.
+# Never overclocks: only sets a governor, never writes min/max frequency or
+# voltage. The kernel resets a hung Panfrost job on timeout; the hardware
+# watchdog restarts a wedged system. Errors stay in the journal.
+set -u
+log() {
+	echo "stararch-gpu: $*" > /dev/kmsg 2>/dev/null || true
+	echo "stararch-gpu: $*"
+}
+found=0
+for g in /sys/class/devfreq/*.gpu /sys/class/devfreq/*gpu* /sys/class/devfreq/*.mali; do
+	[ -d "$g" ] || continue
+	found=1
+	if [ -r "$g/available_governors" ] && grep -qw simple_ondemand "$g/available_governors"; then
+		if [ -w "$g/governor" ]; then
+			echo simple_ondemand > "$g/governor" 2>/dev/null || true
+			log "$(basename "$g") governor=$(cat "$g/governor" 2>/dev/null || echo unknown)"
+		else
+			log "$(basename "$g") governor not writable"
+		fi
+	else
+		log "$(basename "$g") simple_ondemand not available; keeping $(cat "$g/governor" 2>/dev/null || echo unknown)"
+	fi
+done
+if [ "$found" -eq 0 ]; then
+	log "no GPU devfreq node found (Panfrost not active?)"
+fi
+exit 0

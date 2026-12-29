@@ -164,14 +164,18 @@ if [ "$FULL_APPS_FLAG" != 0 ]; then
 	phosh-mobile-settings feedbackd calls
 	htop nano vim git wget curl man-db bash-completion"
 fi
-# Vulkan (PanVK) for the Mali-G72: always requested, optional if the repo lacks it.
-VULKAN_PKGS="vulkan-panfrost vulkan-icd-loader vulkan-tools mesa-utils"
+# Vulkan (PanVK) is disabled: still experimental on Bifrost G72 and a crash
+# risk. No Vulkan ICD package is installed; see the environment drop-in below.
+VULKAN_PKGS=""
 SENSOR_PKGS="iio-sensor-proxy lm_sensors upower power-profiles-daemon gnome-settings-daemon zram-generator"
+# Optional video/display userspace: software and v4l2m2m decode, GLES test,
+# manual rotation. Missing names are skipped (never fatal).
+MEDIA_PKGS="mpv ffmpeg v4l-utils gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-libav glmark2 wlr-randr"
 # Optional hardware-enablement userspace: GNSS, NFC, camera, stress test.
 # Missing names are skipped (never fatal).
 EXTRA_HW_PKGS="gpsd geoclue neard libcamera libcamera-tools gnome-camera stress-ng"
 OPTIONAL_PACKAGES=""
-for optional_pkg in gnome-control-center gnome-software $VULKAN_PKGS $SENSOR_PKGS $EXTRA_HW_PKGS $FULL_APPS; do
+for optional_pkg in gnome-control-center gnome-software $VULKAN_PKGS $SENSOR_PKGS $MEDIA_PKGS $EXTRA_HW_PKGS $FULL_APPS; do
 	if pacman -Si "$optional_pkg" >/dev/null 2>&1; then
 		OPTIONAL_PACKAGES="$OPTIONAL_PACKAGES $optional_pkg"
 	else
@@ -375,7 +379,7 @@ ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/display-man
 ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/graphical.target.wants/greetd.service"
 # Persistent journal: the log of a crash/reboot on battery survives the restart.
 mkdir -p "$R/var/log/journal" "$R/etc/systemd/journald.conf.d"
-printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\nSyncIntervalSec=5s\n' > "$R/etc/systemd/journald.conf.d/50-stararch.conf"
+printf '[Journal]\nStorage=persistent\nSystemMaxUse=100M\nSyncIntervalSec=5s\n' > "$R/etc/systemd/journald.conf.d/50-stararch.conf"
 # No swap + 5.4 GiB RAM: a browser (Epiphany/Firefox) can use 2+ GiB. Compressed RAM swap.
 printf '[zram0]\nzram-size = ram / 2\ncompression-algorithm = zstd\nswap-priority = 100\n' > "$R/etc/systemd/zram-generator.conf"
 # Brown-out guard: on battery the 2.7 GHz big cores + GPU peak can reset the phone.
@@ -411,11 +415,11 @@ WantedBy=multi-user.target
 PWRU
 mkdir -p "$R/etc/systemd/system/multi-user.target.wants"
 ln -sf /etc/systemd/system/stararch-power-limit.service "$R/etc/systemd/system/multi-user.target.wants/stararch-power-limit.service"
-# PanVK is still flagged experimental for Bifrost (G72) in Mesa: it only loads with this switch.
+# Vulkan is disabled (PanVK is experimental on Mali-G72 Bifrost and can crash).
 mkdir -p "$R/etc/environment.d"
-printf 'PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1\n' > "$R/etc/environment.d/50-panvk.conf"
-grep -q '^PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=' "$R/etc/environment" 2>/dev/null ||
-	printf 'PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1\n' >> "$R/etc/environment"
+rm -f "$R/etc/environment.d/50-panvk.conf"
+sed -i '/^PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=/d' "$R/etc/environment" 2>/dev/null || true
+printf 'VK_DRIVER_FILES=/nonexistent\n' > "$R/etc/environment.d/50-no-vulkan.conf"
 ln -sf /usr/lib/systemd/system/seatd.service "$R/etc/systemd/system/multi-user.target.wants/seatd.service"
 mkdir -p "$R/etc/systemd/system/multi-user.target.wants" "$R/etc/systemd/system/getty.target.wants"
 ln -sf /usr/lib/systemd/system/NetworkManager.service "$R/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
@@ -425,7 +429,8 @@ ln -sf /usr/lib/systemd/system/serial-getty@.service "$R/etc/systemd/system/gett
 
 # audio + Bluetooth + microSD at boot (audio first, then the controller, then BlueZ)
 for u in ztoscirrusaudio.service zrn-bluetooth.service zrn-bluetooth-addr.service stararch-sdcard.service \
-	stararch-thermal.service stararch-battery-guard.service stararch-sensors.service; do
+	stararch-thermal.service stararch-battery-guard.service stararch-sensors.service \
+	stararch-gpu.service; do
 	if [ -f "$R/etc/systemd/system/$u" ]; then
 		ln -sf "/etc/systemd/system/$u" "$R/etc/systemd/system/multi-user.target.wants/$u"
 	fi
@@ -629,6 +634,16 @@ grep -q 'by-partlabel/VENDOR' "$MNT/etc/fstab" || { echo "VENDOR mount missing f
 [ -s "$MNT/etc/udev/rules.d/70-stararch-sensors.rules" ] || { echo "missing sensor udev rules" >&2; umount "$MNT"; exit 1; }
 [ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-sensors.service" ] || { echo "stararch-sensors.service not enabled" >&2; umount "$MNT"; exit 1; }
 [ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-thermal.service" ] || { echo "stararch-thermal.service not enabled" >&2; umount "$MNT"; exit 1; }
+[ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-gpu.service" ] || { echo "stararch-gpu.service not enabled" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/usr/local/sbin/stararch-gpu" ] || { echo "missing stararch-gpu" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/usr/local/sbin/stararch-rotate" ] || { echo "missing stararch-rotate" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/mpv/mpv.conf" ] || { echo "missing /etc/mpv/mpv.conf" >&2; umount "$MNT"; exit 1; }
+grep -q 'SystemMaxUse=100M' "$MNT/etc/systemd/journald.conf.d/50-stararch.conf" || { echo "journald limit must be 100M" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/sysctl.d/60-stararch.conf" ] || { echo "missing sysctl tuning" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/systemd/coredump.conf.d/60-stararch.conf" ] || { echo "missing coredump limits" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/systemd/system.conf.d/60-stararch-watchdog.conf" ] || { echo "missing watchdog config" >&2; umount "$MNT"; exit 1; }
+grep -q 'scaling-factor=uint32 2' "$MNT/etc/dconf/db/local.d/00-stararch" || { echo "missing 2x scaling in dconf" >&2; umount "$MNT"; exit 1; }
+if [ -e "$MNT/usr/lib/firmware/mfc_fw.bin" ]; then echo "ERROR: MFC firmware blob must not be in rootfs image" >&2; umount "$MNT"; exit 1; fi
 for bin in gnome-control-center gnome-software; do
 	if [ -x "$MNT/usr/bin/$bin" ]; then
 		echo "optional desktop command installed: $bin"

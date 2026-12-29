@@ -1,0 +1,12 @@
+[Unit]
+Description=StarArch GPU devfreq governor (simple_ondemand, no overclock)
+After=local-fs.target
+Before=greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/stararch-gpu
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

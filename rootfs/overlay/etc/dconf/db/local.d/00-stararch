@@ -2,3 +2,11 @@
 picture-uri='file:///usr/share/backgrounds/stararch.svg'
 picture-uri-dark='file:///usr/share/backgrounds/stararch.svg'
 picture-options='zoom'
+
+[org/gnome/desktop/interface]
+scaling-factor=uint32 2
+text-scaling-factor=1.0
+enable-animations=true
+
+[org/gnome/desktop/session]
+idle-delay=uint32 120

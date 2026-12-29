@@ -1,16 +1,39 @@
 #!/bin/sh
-# StarArch stability check: CPU governors, thermal zones, GPU, zram, oomd,
-# kernel errors. Optional stress test: scripts/test-stability.sh --stress
+# StarArch stability check: CPU governors, thermal zones, GPU devfreq, zram,
+# oomd, kernel errors. Usage:
+#   scripts/test-stability.sh            quick checks
+#   scripts/test-stability.sh --stress   60 s stress-ng
+#   scripts/test-stability.sh --full     stress-ng 60s + glmark2 + video test
 # Env: STARARCH_TEST_ROOT (default empty = real /sys, /proc)
 #      STARARCH_CPU_COUNT (default 8)
+#      STARARCH_SKIP_LONG=1 skips the 60s stress (CI smoke test)
 set -u
 ROOT="${STARARCH_TEST_ROOT:-}"
 STRESS=0
-[ "${1:-}" = "--stress" ] && STRESS=1
+FULL=0
+for a in "$@"; do
+	case "$a" in
+	--stress) STRESS=1 ;;
+	--full) STRESS=1; FULL=1 ;;
+	esac
+done
+[ "${STARARCH_SKIP_LONG:-0}" = 1 ] && STRESS=0
 FAIL=0
 ok()   { echo "OK         $*"; }
 warn() { echo "WARN       $*"; }
 fail() { echo "FAIL       $*"; FAIL=1; }
+
+max_temp_c() {
+	best=""
+	for z in "$ROOT"/sys/class/thermal/thermal_zone*/temp; do
+		[ -r "$z" ] || continue
+		t=$(cat "$z" 2>/dev/null || true)
+		case "$t" in ''|*[!0-9-]*) continue ;; esac
+		c=$((t / 1000))
+		if [ -z "$best" ] || [ "$c" -gt "$best" ]; then best=$c; fi
+	done
+	printf '%s' "${best:-0}"
+}
 
 echo "=== CPU governor ==="
 gov_found=0
@@ -47,11 +70,12 @@ done
 
 echo "=== GPU (Panfrost / Mali-G72) ==="
 gpu=0
-for g in "$ROOT"/sys/class/devfreq/*.gpu "$ROOT"/sys/class/devfreq/*gpu*; do
+for g in "$ROOT"/sys/class/devfreq/*.gpu "$ROOT"/sys/class/devfreq/*gpu* "$ROOT"/sys/class/devfreq/*.mali; do
 	[ -d "$g" ] || continue
 	gpu=1
 	f=$(cat "$g/cur_freq" 2>/dev/null || echo '?')
-	ok "$(basename "$g") cur_freq=$f"
+	gov=$(cat "$g/governor" 2>/dev/null || echo '?')
+	ok "$(basename "$g") cur_freq=$f governor=$gov"
 done
 [ "$gpu" -eq 0 ] && warn "no GPU devfreq node found"
 
@@ -59,11 +83,13 @@ echo "=== Swap / zram ==="
 if grep -q 'zram' "${ROOT}/proc/swaps" 2>/dev/null; then
 	ok "zram active: $(grep zram "${ROOT}/proc/swaps" | head -n1)"
 else
-	grep -q 'zram' "$ROOT/proc/swaps" 2>/dev/null || warn "zram not active"
+	warn "zram not active"
 fi
-echo "=== systemd-oomd ==="
+echo "=== systemd-oomd / failed units ==="
 if command -v systemctl >/dev/null 2>&1; then
 	if systemctl is-active --quiet systemd-oomd 2>/dev/null; then ok "systemd-oomd active"; else warn "systemd-oomd not active"; fi
+	failed=$(systemctl --failed --no-legend 2>/dev/null | wc -l | tr -d ' ')
+	if [ "${failed:-0}" -eq 0 ]; then ok "no failed systemd units"; else warn "$failed failed systemd unit(s)"; systemctl --failed --no-legend 2>/dev/null | head -n 10; fi
 else
 	warn "systemctl not available"
 fi
@@ -82,12 +108,52 @@ else
 fi
 
 if [ "$STRESS" -eq 1 ]; then
-	echo "=== Optional 60 s stress test ==="
+	echo "=== 60 s stress test ==="
 	if command -v stress-ng >/dev/null 2>&1; then
-		stress-ng --cpu "${STARARCH_CPU_COUNT:-8}" --timeout 60 --metrics-brief 2>&1 | tail -n 5 || true
+		stress-ng --cpu "${STARARCH_CPU_COUNT:-8}" --cpu-method matrixprod --timeout 60 --metrics-brief >/tmp/stararch-stress.log 2>&1 &
+		sp=$!
+		peak=0
+		while kill -0 "$sp" 2>/dev/null; do
+			t=$(max_temp_c)
+			[ "$t" -gt "$peak" ] && peak=$t
+			sleep 2
+		done
+		wait "$sp"; rc=$?
+		tail -n 5 /tmp/stararch-stress.log 2>/dev/null || true
+		if [ "$rc" -eq 0 ]; then ok "stress-ng completed, peak ${peak}C"; else warn "stress-ng exit=$rc, peak ${peak}C"; fi
+		if [ "$peak" -ge 95 ]; then fail "peak ${peak}C >= 95C during stress"; fi
+		rm -f /tmp/stararch-stress.log
 	else
-		warn "stress-ng not installed; skipped"
+		warn "stress-ng not installed; stress skipped"
 	fi
 fi
+
+if [ "$FULL" -eq 1 ]; then
+	echo "=== glmark2 (OpenGL ES) ==="
+	if command -v glmark2-es2 >/dev/null 2>&1; then
+		if timeout 60 glmark2-es2 --off-screen >/tmp/stararch-glmark.log 2>&1; then
+			score=$(grep -E 'glmark2 Score' /tmp/stararch-glmark.log | tail -n1)
+			ok "${score:-glmark2-es2 completed}"
+		else
+			warn "glmark2-es2 failed or timed out (see /tmp/stararch-glmark.log)"
+		fi
+		rm -f /tmp/stararch-glmark.log
+	else
+		warn "glmark2-es2 not installed; skipped"
+	fi
+	echo "=== video test ==="
+	dir=$(dirname "$0")
+	if [ -x "$dir/test-video.sh" ] || [ -f "$dir/test-video.sh" ]; then
+		sh "$dir/test-video.sh" --quick || true
+	else
+		warn "test-video.sh not found next to test-stability.sh"
+	fi
+	echo "=== Post-stress kernel errors ==="
+	if command -v dmesg >/dev/null 2>&1; then
+		bad=$(dmesg 2>/dev/null | grep -Ei 'panfrost.*(error|fault|fail)|Oops|BUG:|Call trace|watchdog.*reset' | tail -n 20 || true)
+		if [ -n "$bad" ]; then warn "kernel errors after tests:"; printf '%s\n' "$bad"; else ok "no new kernel errors"; fi
+	fi
+fi
+
 [ "$FAIL" -eq 0 ] && echo "STABILITY_OK" || echo "STABILITY_FAIL"
 exit "$FAIL"

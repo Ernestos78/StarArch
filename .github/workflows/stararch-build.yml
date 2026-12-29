@@ -53,7 +53,7 @@ env:
   KERNEL_COMMIT: 8cd9520d35a6c38db6567e97dd93b1f11f185dc6
   KERNEL_URL: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
   BOOT_PARTITION_BYTES: '57671680'
-  STARARCH_SPEC_SHA256: 0d0e1752ccc839c352dc5bb323d882b9ced85a5dd3db0868836b8bbdafb8250b
+  STARARCH_SPEC_SHA256: e9bf34e5505b307c1d3844e7280e362c8830c3a5177143c9c493e89f36cbb570
 
 jobs:
   # ---------------------------------------------------------------- rootfs ---
@@ -234,6 +234,8 @@ jobs:
           cp out/stararch-star2lte-boot.cmdline build/boot-s9plus.cmdline 2>/dev/null || true
 
       - name: Verify BCM4361 PCIe Wi-Fi is enabled in the built artifacts
+        env:
+          ENABLE_GPU: ${{ inputs.enable_gpu }}
         run: |
           set -euo pipefail
           grep -Fq 'status = "okay"; /* WLAN-STATUS */' build/boot-s9plus.dts
@@ -244,10 +246,20 @@ jobs:
           grep -qx 'CONFIG_BRCMFMAC=m' build/boot-s9plus.config
           grep -qx 'CONFIG_BRCMUTIL=m' build/boot-s9plus.config
           grep -Eq '^CONFIG_EXTRA_FIRMWARE=""$' build/boot-s9plus.config
-          for sym in IIO IIO_SYSFS_TRIGGER LSM6DSX LSM6DSX_I2C AK8975 IIO_ST_PRESS \
-            IIO_ST_PRESS_I2C NFC NFC_NXP_NCI NFC_NXP_NCI_I2C LEDS_CLASS THERMAL CPU_THERMAL; do
+          for sym in IIO IIO_SYSFS_TRIGGER IIO_ST_LSM6DSX IIO_ST_LSM6DSX_I2C AK8975 IIO_ST_PRESS \
+            IIO_ST_PRESS_I2C NFC NFC_NXP_NCI NFC_NXP_NCI_I2C LEDS_CLASS THERMAL CPU_THERMAL \
+            PM_DEVFREQ DEVFREQ_GOV_SIMPLE_ONDEMAND ENERGY_MODEL DMA_SHARED_BUFFER SYNC_FILE \
+            WATCHDOG S3C2410_WATCHDOG ZRAM ZRAM_BACKEND_ZSTD; do
             grep -Eq "^CONFIG_${sym}=[ym]$" build/boot-s9plus.config || { echo "ERROR: CONFIG_${sym} missing"; exit 1; }
           done
+          if [ "${ENABLE_GPU:-true}" != false ]; then
+            for sym in DRM_PANFROST DRM_S9P_DECON; do
+              grep -Eq "^CONFIG_${sym}=[ym]$" build/boot-s9plus.config || { echo "ERROR: CONFIG_${sym} missing"; exit 1; }
+            done
+          fi
+          grep -qx 'CONFIG_HZ=300' build/boot-s9plus.config || { echo "ERROR: CONFIG_HZ must be 300"; exit 1; }
+          grep -Eq '^CONFIG_PREEMPT(_DYNAMIC)?=y$' build/boot-s9plus.config || { echo "ERROR: PREEMPT missing"; exit 1; }
+          grep -E '^CONFIG_(VIDEO_EXYNOS_MFC|PREEMPT|HZ|PM_DEVFREQ|DEVFREQ_GOV_SIMPLE_ONDEMAND|DRM_PANFROST)=' build/boot-s9plus.config || true
           test -s build/linux-7.1/out/drivers/net/wireless/broadcom/brcm80211/brcmfmac/brcmfmac.ko
           echo "No firmware embedded; brcmfmac (module) loads it from VENDOR at boot."
 
@@ -403,7 +415,13 @@ jobs:
           sh -n rootfs/overlay/usr/local/sbin/stararch-doctor
           sh -n rootfs/overlay/usr/local/sbin/stararch-thermal
           sh -n rootfs/overlay/usr/local/sbin/stararch-battery-guard
-          sh -n scripts/test-sensors.sh scripts/test-camera.sh scripts/test-stability.sh
+          sh -n rootfs/overlay/usr/local/sbin/stararch-rotate
+          sh -n rootfs/overlay/usr/local/sbin/stararch-gpu
+          sh -n scripts/test-sensors.sh scripts/test-camera.sh scripts/test-stability.sh scripts/test-video.sh
+          python3 -c "import json; json.load(open('rootfs/overlay/etc/firefox/policies/policies.json')); print('firefox policies JSON ok')"
+          sh scripts/test-video.sh --quick | grep -q 'VIDEO_TEST_DONE'
+          STARARCH_THERMAL_ONCE=1 sh rootfs/overlay/usr/local/sbin/stararch-thermal | grep -q 'thermal guard started'
+          STARARCH_BATTERY_ONCE=1 sh rootfs/overlay/usr/local/sbin/stararch-battery-guard | grep -q 'battery guard' || true
           tmp_iio=$(mktemp -d)
           mkdir -p "$tmp_iio/iio:device0"
           echo lsm6dsx > "$tmp_iio/iio:device0/name"
@@ -476,6 +494,18 @@ jobs:
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-sensors.service"
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-thermal.service"
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-battery-guard.service"
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-gpu.service"
+          test -x "$MNT/usr/local/sbin/stararch-rotate"
+          test -x "$MNT/usr/local/sbin/stararch-gpu"
+          test -s "$MNT/etc/mpv/mpv.conf"
+          test -s "$MNT/etc/sysctl.d/60-stararch.conf"
+          test -s "$MNT/etc/systemd/coredump.conf.d/60-stararch.conf"
+          test -s "$MNT/etc/systemd/system.conf.d/60-stararch-watchdog.conf"
+          grep -q 'SystemMaxUse=100M' "$MNT/etc/systemd/journald.conf.d/50-stararch.conf"
+          test -s "$MNT/etc/NetworkManager/conf.d/60-stararch-stability.conf"
+          grep -q 'scaling-factor=uint32 2' "$MNT/etc/dconf/db/local.d/00-stararch"
+          test ! -e "$MNT/usr/lib/firmware/mfc_fw.bin"
+          test ! -e "$MNT/usr/lib/firmware/brcm/brcmfmac4361-pcie.bin"
           for fb in calliope_sram.bin calliope_iva.bin calliope_dram.bin brcm/brcmfmac4361-pcie.bin brcm/BCM4361B2.hcd; do
             test ! -e "$MNT/usr/lib/firmware/$fb"
           done

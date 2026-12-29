@@ -1,12 +1,16 @@
 #!/bin/sh
-# StarArch thermal guard. Reads all thermal zones and warns at WARN_C,
-# requests a clean poweroff at SHUTDOWN_C. Kernel cpufreq/thermal already
-# throttles; this is the userspace safety net.
+# StarArch thermal guard. Reads all thermal zones.
+#   >= THROTTLE_C (75C): cap each cpufreq policy to 80% of stock max (soft throttle)
+#   >= WARN_C (85C):      log a warning; kernel thermal throttles
+#   >= SHUTDOWN_C (95C):  request a clean poweroff
+# Never sets a frequency above cpuinfo_max_freq (no overclock).
 CONF=/etc/stararch/thermal.conf
+THROTTLE_C=75
 WARN_C=85
 SHUTDOWN_C=95
 [ -r "$CONF" ] && . "$CONF"
 ONCE="${STARARCH_THERMAL_ONCE:-0}"
+CAPPED=0
 
 max_temp_c() {
 	best=""
@@ -20,12 +24,39 @@ max_temp_c() {
 	printf '%s' "$best"
 }
 
+apply_cap() {
+	for p in /sys/devices/system/cpu/cpufreq/policy*; do
+		[ -d "$p" ] || continue
+		[ -w "$p/scaling_max_freq" ] || continue
+		hw=$(cat "$p/cpuinfo_max_freq" 2>/dev/null || echo 0)
+		cur=$(cat "$p/scaling_max_freq" 2>/dev/null || echo 0)
+		case "$hw" in ''|*[!0-9]*) continue ;; esac
+		case "$cur" in ''|*[!0-9]*) continue ;; esac
+		cap=$((hw * 80 / 100))
+		if [ "$cur" -gt "$cap" ]; then
+			echo "$cap" > "$p/scaling_max_freq" 2>/dev/null || true
+		fi
+	done
+	CAPPED=1
+}
+
+restore_cap() {
+	for p in /sys/devices/system/cpu/cpufreq/policy*; do
+		[ -d "$p" ] || continue
+		[ -w "$p/scaling_max_freq" ] || continue
+		hw=$(cat "$p/cpuinfo_max_freq" 2>/dev/null || echo 0)
+		case "$hw" in ''|*[!0-9]*) continue ;; esac
+		[ "$hw" -gt 0 ] && echo "$hw" > "$p/scaling_max_freq" 2>/dev/null || true
+	done
+	CAPPED=0
+}
+
 log() {
 	echo "stararch-thermal: $*" > /dev/kmsg 2>/dev/null || true
 	echo "stararch-thermal: $*"
 }
 
-log "thermal guard started: warn=${WARN_C}C shutdown=${SHUTDOWN_C}C"
+log "thermal guard started: throttle=${THROTTLE_C}C warn=${WARN_C}C shutdown=${SHUTDOWN_C}C"
 while :; do
 	t=$(max_temp_c)
 	if [ -n "$t" ]; then
@@ -33,7 +64,16 @@ while :; do
 			log "CRITICAL ${t}C >= ${SHUTDOWN_C}C; powering off"
 			systemctl poweroff 2>/dev/null || poweroff 2>/dev/null || true
 		elif [ "$t" -ge "${WARN_C:-85}" ]; then
-			log "WARNING ${t}C >= ${WARN_C}C; thermal throttling"
+			[ "$CAPPED" -eq 0 ] && apply_cap
+			log "WARNING ${t}C >= ${WARN_C}C; strong throttle active"
+		elif [ "$t" -ge "${THROTTLE_C:-75}" ]; then
+			if [ "$CAPPED" -eq 0 ]; then
+				apply_cap
+				log "throttle ${t}C >= ${THROTTLE_C}C; CPU capped to 80% of stock max"
+			fi
+		elif [ "$CAPPED" -eq 1 ] && [ "$t" -le $(( ${THROTTLE_C:-75} - 5 )) ]; then
+			restore_cap
+			log "cool ${t}C; CPU cap removed"
 		fi
 	fi
 	[ "$ONCE" = 1 ] && break

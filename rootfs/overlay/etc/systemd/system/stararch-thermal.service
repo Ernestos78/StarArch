@@ -1,5 +1,5 @@
 [Unit]
-Description=StarArch thermal guard (warn at 85C, poweroff at 95C)
+Description=StarArch thermal guard (throttle 75C, warn 85C, poweroff 95C)
 After=multi-user.target
 ConditionPathExists=/sys/class/thermal
 

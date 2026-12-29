@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Rotate screen
+Comment=Manual screen rotation (portrait / landscape)
+Exec=/usr/local/sbin/stararch-rotate toggle
+Icon=rotation
+Terminal=false
+Categories=Settings;Utility;

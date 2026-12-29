@@ -7,8 +7,9 @@ case "${1:-}" in
 	--sensors) MODE=sensors ;;
 	--gps)     MODE=gps ;;
 	--audio)   MODE=audio ;;
+	--full)    MODE=full ;;
 	""|--all)   MODE=all ;;
-	*) echo "usage: stararch-doctor [--sensors|--gps|--audio]" >&2; exit 2 ;;
+	*) echo "usage: stararch-doctor [--full|--sensors|--gps|--audio]" >&2; exit 2 ;;
 esac
 
 report_sensors() {
@@ -56,6 +57,66 @@ report_audio() {
 	for s in ztoscirrusaudio.service pipewire.service wireplumber.service; do
 		echo "$s: $(systemctl is-active "$s" 2>/dev/null || echo inactive)"
 	done
+}
+
+report_full() {
+	echo
+echo "=== CPU temperature ==="
+	for z in /sys/class/thermal/thermal_zone*; do
+		[ -d "$z" ] || continue
+		t=$(cat "$z/temp" 2>/dev/null || true)
+		case "$t" in ''|*[!0-9-]*) continue ;; esac
+		echo "$(cat "$z/type" 2>/dev/null || basename "$z"): $((t / 1000))C"
+	done
+	for p in /sys/devices/system/cpu/cpufreq/policy*; do
+		[ -d "$p" ] || continue
+		echo "$(basename "$p"): governor=$(cat "$p/scaling_governor" 2>/dev/null || echo '?') cur=$(cat "$p/scaling_cur_freq" 2>/dev/null || echo '?') max=$(cat "$p/scaling_max_freq" 2>/dev/null || echo '?')"
+	done
+	echo
+echo "=== GPU (Panfrost / Mali-G72) ==="
+	for g in /sys/class/devfreq/*.gpu /sys/class/devfreq/*gpu* /sys/class/devfreq/*.mali; do
+		[ -d "$g" ] || continue
+		echo "$(basename "$g"): governor=$(cat "$g/governor" 2>/dev/null || echo '?') cur=$(cat "$g/cur_freq" 2>/dev/null || echo '?')"
+	done
+	dmesg 2>/dev/null | grep -Ei 'panfrost' | tail -n 10 || true
+	echo
+echo "=== Video codec ==="
+	echo "video nodes: $(ls /dev/video* /dev/media* 2>/dev/null | tr '\n' ' ')"
+	if command -v ffmpeg >/dev/null 2>&1; then
+		ffmpeg -hide_banner -decoders 2>/dev/null | grep -E ' (h264|hevc|vp9)(_v4l2m2m)? ' || true
+	else
+		echo "ffmpeg not installed"
+	fi
+	if command -v v4l2-ctl >/dev/null 2>&1; then v4l2-ctl --list-devices 2>/dev/null || true; fi
+	echo
+echo "=== Memory / zram ==="
+	free -h 2>/dev/null || cat /proc/meminfo 2>/dev/null | head -n 5
+	cat /proc/swaps 2>/dev/null || true
+	command -v zramctl >/dev/null 2>&1 && zramctl 2>/dev/null || true
+	cat /sys/block/zram0/comp_algorithm 2>/dev/null || true
+	echo
+echo "=== Battery ==="
+	for b in /sys/class/power_supply/*; do
+		[ -r "$b/capacity" ] || continue
+		echo "$(basename "$b"): $(cat "$b/capacity" 2>/dev/null)% $(cat "$b/status" 2>/dev/null || true) limit=$(cat "$b/charge_control_end_threshold" 2>/dev/null || echo n/a)"
+	done
+	echo
+echo "=== Wi-Fi / Bluetooth ==="
+	echo "wlan0: $(cat /sys/class/net/wlan0/operstate 2>/dev/null || echo absent) brcmfmac: $(grep -c brcmfmac /proc/modules 2>/dev/null || echo 0)"
+	command -v nmcli >/dev/null 2>&1 && nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status 2>/dev/null || true
+	command -v iw >/dev/null 2>&1 && iw dev 2>/dev/null | head -n 20 || true
+	dmesg 2>/dev/null | grep -Ei 'brcmfmac.*(error|fail|timeout)|wlan.*(error|fail)' | tail -n 10 || true
+	echo
+echo "=== Failed systemd units ==="
+	if command -v systemctl >/dev/null 2>&1; then
+		systemctl --failed --no-legend 2>/dev/null || true
+		echo "failed units: $(systemctl --failed --no-legend 2>/dev/null | wc -l)"
+	else
+		echo "systemctl not available"
+	fi
+	echo
+echo "=== Kernel errors (dmesg) ==="
+	dmesg 2>/dev/null | grep -Ei 'Oops|BUG:|panfrost.*(error|fault|fail)|thermal.*shutdown|watchdog.*(reset|timeout)|Call trace' | tail -n 20 || echo "none"
 }
 
 if [ "$MODE" = sensors ]; then report_sensors; exit 0; fi
@@ -124,6 +185,10 @@ command -v gnome-control-center 2>/dev/null || echo "optional GNOME Settings app
 report_sensors
 report_gps
 report_audio
+
+if [ "$MODE" = full ]; then
+	report_full
+fi
 
 echo
 echo "=== Feature summary ==="

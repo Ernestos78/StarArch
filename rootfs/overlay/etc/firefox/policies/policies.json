@@ -1,0 +1,9 @@
+{
+  "policies": {
+    "Preferences": {
+      "media.ffmpeg.vaapi.enabled": { "Value": false, "Status": "locked" },
+      "media.hardware-video-decoding.enabled": { "Value": false, "Status": "locked" },
+      "layers.acceleration.force-enabled": { "Value": true, "Status": "default" }
+    }
+  }
+}
