@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Always-on status bar for a 1440x2960 touch panel.
+// Flat fill only. No blur and no shadow, so the bar stays cheap at 60 fps.
+
+export component TopBar inherits Rectangle {
+    in property <string> time: "--:--";
+    in property <string> date: "";
+    // -1 means the sysfs battery node is missing (desktop preview).
+    in property <int> battery: -1;
+    in property <bool> wifi-on: false;
+    // 0..=4. Zero draws empty bars, not a missing icon.
+    in property <int> signal-bars: 0;
+    // 0..=100. Only tints the brightness glyph. The slider lands in step 4.
+    in property <int> brightness: 0;
+
+    height: 144px;
+    background: @linear-gradient(180deg, #1a2e26 0%, #0c1210 72%, #090d0c 100%);
+
+    // Glass rim. A hairline, not a blurred panel.
+    Rectangle {
+        y: 0px;
+        height: 2px;
+        width: parent.width;
+        background: #2f6a4a;
+    }
+
+    Rectangle {
+        y: parent.height - 3px;
+        height: 3px;
+        width: parent.width;
+        background: #39ff14;
+    }
+
+    HorizontalLayout {
+        padding-left: 28px;
+        padding-right: 28px;
+        spacing: 18px;
+
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: center;
+                StarMark {
+                    width: 44px;
+                    height: 44px;
+                }
+                Text {
+                    text: "StarArch";
+                    color: #39ff14;
+                    font-size: 34px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            BrightnessMark {
+                width: 40px;
+                height: 40px;
+                level: root.brightness;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            SignalMark {
+                width: 44px;
+                height: 36px;
+                bars: root.signal-bars;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            WifiMark {
+                width: 44px;
+                height: 36px;
+                on: root.wifi-on;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.battery < 0 ? "--%" : "\{root.battery\}%";
+                color: #e8fff1;
+                font-size: 32px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.date;
+                color: #9ddec0;
+                font-size: 30px;
+                vertical-alignment: center;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.time;
+                color: #f4fff8;
+                font-size: 48px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+component StarMark inherits Rectangle {
+    Path {
+        width: parent.width;
+        height: parent.height;
+        fill: #39ff14;
+        commands: "M 22 1 L 27.2 15.2 L 42 15.6 L 30.2 24.6 L 34.6 39 L 22 30.6 L 9.4 39 L 13.8 24.6 L 2 15.6 L 16.8 15.2 Z";
+    }
+}
+
+component BrightnessMark inherits Rectangle {
+    in property <int> level: 0;
+    property <color> ink: level > 15 ? #39ff14 : #1f6b3a;
+
+    Rectangle {
+        x: (parent.width - 2px) / 2;
+        y: 0px;
+        width: 2px;
+        height: 6px;
+        background: ink;
+    }
+
+    Rectangle {
+        x: (parent.width - 2px) / 2;
+        y: parent.height - 6px;
+        width: 2px;
+        height: 6px;
+        background: ink;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: (parent.height - 2px) / 2;
+        width: 6px;
+        height: 2px;
+        background: ink;
+    }
+
+    Rectangle {
+        x: parent.width - 6px;
+        y: (parent.height - 2px) / 2;
+        width: 6px;
+        height: 2px;
+        background: ink;
+    }
+
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: ink;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+}
+
+component SignalMark inherits Rectangle {
+    in property <int> bars: 0;
+
+    HorizontalLayout {
+        spacing: 3px;
+        for bar[i] in 4: Rectangle {
+            width: 7px;
+            VerticalLayout {
+                alignment: end;
+                Rectangle {
+                    width: 7px;
+                    height: 10px + i * 6px;
+                    background: i < root.bars ? #39ff14 : #1c3328;
+                }
+            }
+        }
+    }
+}
+
+component WifiMark inherits Rectangle {
+    in property <bool> on: false;
+    property <color> ink: on ? #39ff14 : #35584a;
+
+    Path {
+        width: parent.width;
+        height: parent.height - 8px;
+        stroke: ink;
+        stroke-width: 2.5px;
+        fill: transparent;
+        commands: "M 4 16 C 4 5 40 5 40 16 M 11 20 C 11 13 33 13 33 20 M 17 24 C 17 21 27 21 27 24";
+    }
+
+    Rectangle {
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: ink;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 6px;
+    }
+}

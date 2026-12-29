@@ -1,0 +1,40 @@
+# StarArch Shell
+
+Rust + Slint shell for the Samsung Galaxy S9+ (SM-G965F, 1440×2960, touch only, Panfrost Mali-G72).
+This replaces Phosh. No GNOME, no JavaScript, no Python, no Android code.
+
+Lives in `stararch-shell/` on the `stararch-shell` branch. Do not merge to `main` from these steps.
+
+## Step 1 — top bar
+
+Always visible:
+
+- local time `HH:MM` and date
+- battery percent from `/sys/class/power_supply/battery/capacity` (`--%` if that file is absent)
+- brightness icon (level from `/sys/class/backlight` when present)
+- signal bars and Wi-Fi icon (drawn idle until step 4)
+- StarArch mark
+
+Dark flat panel, neon-green hairline. No blur and no shadow, so the bar does not cost frames on the Mali-G72.
+
+## Files
+
+| File | Role |
+| --- | --- |
+| `Cargo.toml` | Crate, Slint 1.19, release profile |
+| `src/main.rs` | Window, 1 Hz refresh |
+| `ui/topbar.slint` | The bar |
+
+## Run
+
+Needs rustc 1.95 or newer (Slint 1.19). Full Arch Linux ARM install notes, and how to start this instead of Phosh, come in step 8.
+
+System libraries the Slint winit backend expects: `pkgconf`, `fontconfig`, `libxkbcommon`, Wayland (and X11 only if you preview on a desktop).
+
+```sh
+cd stararch-shell
+cargo run
+```
+
+Source in this directory is GPL-2.0-only, same as the rest of StarArch.
+Slint is used under its royalty-free license, not the GPL-3 option.
