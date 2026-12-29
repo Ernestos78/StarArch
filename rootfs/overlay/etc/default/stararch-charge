@@ -1,0 +1,5 @@
+# 0 = leave the charger at its hardware defaults.
+ENABLE=1
+# Limits for a wall charger (DCP), in microamps.
+INPUT_DCP=1500000
+CHARGE_DCP=1500000

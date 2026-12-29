@@ -163,6 +163,28 @@ static void muic_poll(struct work_struct *work)
 		schedule_delayed_work(&m->work, msecs_to_jiffies(s9p_muic_poll_ms));
 }
 
+/* BC1.2 result, for userspace to choose a charging current. */
+static ssize_t charger_type_show(struct device *dev,
+				 struct device_attribute *attr, char *buf)
+{
+	static const char * const names[] = { "none", "sdp", "cdp", "dcp" };
+	struct s9p_muic *m = i2c_get_clientdata(to_i2c_client(dev));
+	int bc = muic_read(m, REG_BC_STATUS);
+
+	if (bc < 0)
+		return bc;
+	if (!(bc & BC_STATUS_VBUSDET))
+		return sysfs_emit(buf, "none\n");
+	return sysfs_emit(buf, "%s\n", names[bc & BC_STATUS_CHGTYP_MASK]);
+}
+static DEVICE_ATTR_RO(charger_type);
+
+static struct attribute *s9p_muic_attrs[] = {
+	&dev_attr_charger_type.attr,
+	NULL
+};
+ATTRIBUTE_GROUPS(s9p_muic);
+
 static int s9p_muic_probe(struct i2c_client *client)
 {
 	struct s9p_muic *m;
@@ -214,6 +236,7 @@ static struct i2c_driver s9p_muic_driver = {
 	.driver = {
 		.name		= "s9p-max77705-muic",
 		.of_match_table	= s9p_muic_of_match,
+		.dev_groups	= s9p_muic_groups,
 	},
 	.probe	= s9p_muic_probe,
 	.remove	= s9p_muic_remove,

@@ -67,3 +67,7 @@ check "Battery level"          'grep -q . /sys/class/power_supply/*/capacity'
 check "Touchscreen/input"      'ls /dev/input/event*'
 check "Compressed swap (zram)" 'grep -q zram /proc/swaps'
 check "microSD card (if inserted)" 'ls /sys/block/mmcblk*'
+echo "Charger type: $(cat /sys/bus/i2c/drivers/s9p-max77705-muic/*/charger_type 2>/dev/null || echo unknown)"
+for b in /sys/class/power_supply/*; do
+    echo "-- $b"; grep -E 'STATUS|CAPACITY=|TEMP=|CURRENT|VOLTAGE_NOW' "$b/uevent" 2>/dev/null || true
+done

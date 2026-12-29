@@ -351,6 +351,7 @@ EOF
 # USB cable networking: DHCP server on usb0, so "ssh stararch@172.16.42.1" works.
 mkdir -p "$R/etc/systemd/system/multi-user.target.wants"
 ln -sf /usr/lib/systemd/system/systemd-networkd.service "$R/etc/systemd/system/multi-user.target.wants/systemd-networkd.service"
+ln -sf /etc/systemd/system/stararch-charge.service "$R/etc/systemd/system/multi-user.target.wants/stararch-charge.service"
 # StarArch wallpaper as the system default (the user can still change it).
 chroot "$R" dconf update || echo "WARNING: dconf update failed, default wallpaper not set" >&2
 

@@ -1,0 +1,11 @@
+[Unit]
+Description=StarArch temperature-guarded charging
+After=systemd-udev-settle.service
+
+[Service]
+ExecStart=/usr/local/sbin/stararch-charge
+ExecStopPost=/usr/local/sbin/stararch-charge safe
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
