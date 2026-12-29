@@ -53,3 +53,17 @@ for c in lspci iw wpa_supplicant kgx; do
     command -v "$c" 2>/dev/null || echo "missing required command: $c"
 done
 command -v gnome-control-center 2>/dev/null || echo "optional GNOME Settings app is not installed"
+
+echo
+echo "=== Feature summary ==="
+check() { if sh -c "$2" >/dev/null 2>&1; then echo "OK    $1"; else echo "FAIL  $1"; fi; }
+check "Wi-Fi interface"        'test -e /sys/class/net/wlan0'
+check "USB network 172.16.42.1" 'ip -4 addr show usb0 | grep -q 172.16.42.1'
+check "Bluetooth controller"   'ls /sys/class/bluetooth/hci*'
+check "Sound card"             'grep -q "\[" /proc/asound/cards'
+check "GPU render node"        'ls /dev/dri/renderD*'
+check "Backlight control"      'ls /sys/class/backlight/*'
+check "Battery level"          'grep -q . /sys/class/power_supply/*/capacity'
+check "Touchscreen/input"      'ls /dev/input/event*'
+check "Compressed swap (zram)" 'grep -q zram /proc/swaps'
+check "microSD card (if inserted)" 'ls /sys/block/mmcblk*'
