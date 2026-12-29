@@ -16,6 +16,7 @@
 #     --decon                    DECON scanout instead of the bootloader framebuffer
 #     --wlan                     BCM4361 over the PCIe root complex; brcmfmac is
 #                                a module and loads firmware from VENDOR at boot
+#     --sensors                  IIO sensors + NFC/thermal/LED kernel support
 #     --pm-debug                 suspend stage tests and device PM diagnostics
 #     --lockup                   soft/hard lockup detectors that panic (backtrace in ramoops)
 #     --cmdline "..."            extra kernel command line (zboot.rescue=1 ...)
@@ -37,7 +38,7 @@ DEVICE=${STARARCH_DEVICE:-star2lte}
 FALLBACK=boot
 DTS_FLAGS=()
 EXTRA=
-UFS=1 ACPM= CPUFREQ= GPU= DECON= WLAN= PMDEBUG= LOCKUP=
+UFS=1 ACPM= CPUFREQ= GPU= DECON= WLAN= SENSORS= PMDEBUG= LOCKUP=
 REF_OVERRIDE=
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -50,6 +51,7 @@ while [ $# -gt 0 ]; do
 	--gpu) DTS_FLAGS+=(--gpu); GPU=1; ACPM=1 ;;
 	--decon) DTS_FLAGS+=(--decon); DECON=1 ;;
 	--wlan) DTS_FLAGS+=(--wlan); WLAN=1 ;;
+	--sensors) SENSORS=1 ;;
 	--pm-debug) PMDEBUG=1 ;;
 	--lockup) LOCKUP=1 ;;
 	--acpm) ACPM=1 ;;
@@ -230,7 +232,10 @@ for sym in BLK_DEV_INITRD DRM DRM_EXYNOS_BOOTFB DRM_FBDEV_EMULATION \
 	NETFILTER CGROUPS NAMESPACES FHANDLE AUTOFS_FS SECCOMP INOTIFY_USER SIGNALFD \
 	SECURITY_LANDLOCK \
 	TIMERFD EPOLL UNIX INET IPV6 PACKET TUN ZRAM FUSE_FS \
-	HID_SUPPORT HID HID_GENERIC UHID WIREGUARD ZRAM_BACKEND_ZSTD; do
+	HID_SUPPORT HID HID_GENERIC UHID WIREGUARD ZRAM_BACKEND_ZSTD \
+	THERMAL THERMAL_OF CPU_THERMAL DEVFREQ_THERMAL THERMAL_GOV_STEP_WISE \
+	THERMAL_GOV_USER_SPACE ENERGY_MODEL LEDS_CLASS LEDS_TRIGGERS \
+	INPUT_FF_MEMLESS; do
 	cfg --enable "$sym"
 done
 # Bluetooth LE pairing looks these algorithms up by name at runtime; the
@@ -311,6 +316,18 @@ if [ -n "$WLAN" ]; then
 	cfg --disable BRCMFMAC_SDIO
 	cfg --disable BRCMFMAC_USB
 fi
+# Sensors, NFC and display/camera-adjacent kernel support. The S9+ sensors
+# sit behind the BCM4775 sensor hub, which has no mainline driver; the standard
+# IIO drivers are still built in so they bind as soon as a hub driver exists.
+# No proprietary sensor firmware is ever embedded.
+if [ -n "$SENSORS" ]; then
+	for sym in IIO IIO_BUFFER IIO_KFIFO_BUF IIO_TRIGGERED_BUFFER IIO_SYSFS_TRIGGER \
+		IIO_CONFIGFS LSM6DSX LSM6DSX_I2C LSM6DSX_SPI AK8975 IIO_ST_PRESS \
+		IIO_ST_PRESS_I2C IIO_ST_PRESS_SPI LPS22HB NFC NFC_NCI NFC_NXP_NCI \
+		NFC_NXP_NCI_I2C NFC_DIGITAL; do
+		cfg --enable "$sym"
+	done
+fi
 cfg --set-str INITRAMFS_SOURCE "$LIST"
 cfg --set-val CMA_SIZE_MBYTES 128
 cfg --set-str LOCALVERSION "-stararch"
@@ -343,6 +360,17 @@ if [ -n "$WLAN" ]; then
 		echo "ERROR: firmware must not be embedded in the kernel image" >&2; exit 1
 	}
 	grep -E '^CONFIG_(PCI|PCI_MSI|PCIE_DW|PCIE_DW_HOST|PCIE_EXYNOS9810|WLAN|WIRELESS|CFG80211|BRCMUTIL|BRCMFMAC|BRCMFMAC_PCIE|EXTRA_FIRMWARE)=' out/.config
+fi
+if [ -n "$SENSORS" ]; then
+	for sym in IIO IIO_SYSFS_TRIGGER LSM6DSX LSM6DSX_I2C AK8975 IIO_ST_PRESS \
+		IIO_ST_PRESS_I2C NFC NFC_NXP_NCI NFC_NXP_NCI_I2C LEDS_CLASS THERMAL \
+		CPU_THERMAL; do
+		grep -Eq "^CONFIG_${sym}=[ym]$" out/.config || {
+			echo "ERROR: required sensor/NFC kernel option CONFIG_${sym} is not enabled" >&2
+			exit 1
+		}
+	done
+	grep -E '^CONFIG_(IIO|IIO_SYSFS_TRIGGER|LSM6DSX|LSM6DSX_I2C|LSM6DSX_SPI|AK8975|IIO_ST_PRESS|IIO_ST_PRESS_I2C|NFC|NFC_NXP_NCI|NFC_NXP_NCI_I2C|LEDS_CLASS|THERMAL|CPU_THERMAL)=' out/.config || true
 fi
 grep -E '^CONFIG_(CMDLINE|SCSI_UFS_EXYNOS9810|USB_CONFIGFS_NCM|S3C2410_WATCHDOG|PSTORE_RAM|DRM_EXYNOS_BOOTFB|PHY_EXYNOS5_USBDRD|USB_DWC3_GADGET|USB_DWC3_MODE)' out/.config ||
 	true

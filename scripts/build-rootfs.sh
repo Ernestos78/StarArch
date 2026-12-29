@@ -167,8 +167,11 @@ fi
 # Vulkan (PanVK) for the Mali-G72: always requested, optional if the repo lacks it.
 VULKAN_PKGS="vulkan-panfrost vulkan-icd-loader vulkan-tools mesa-utils"
 SENSOR_PKGS="iio-sensor-proxy lm_sensors upower power-profiles-daemon gnome-settings-daemon zram-generator"
+# Optional hardware-enablement userspace: GNSS, NFC, camera, stress test.
+# Missing names are skipped (never fatal).
+EXTRA_HW_PKGS="gpsd geoclue neard libcamera libcamera-tools gnome-camera stress-ng"
 OPTIONAL_PACKAGES=""
-for optional_pkg in gnome-control-center gnome-software $VULKAN_PKGS $SENSOR_PKGS $FULL_APPS; do
+for optional_pkg in gnome-control-center gnome-software $VULKAN_PKGS $SENSOR_PKGS $EXTRA_HW_PKGS $FULL_APPS; do
 	if pacman -Si "$optional_pkg" >/dev/null 2>&1; then
 		OPTIONAL_PACKAGES="$OPTIONAL_PACKAGES $optional_pkg"
 	else
@@ -421,11 +424,21 @@ ln -sf /usr/lib/systemd/system/sshdgenkeys.service "$R/etc/systemd/system/multi-
 ln -sf /usr/lib/systemd/system/serial-getty@.service "$R/etc/systemd/system/getty.target.wants/serial-getty@ttyGS0.service"
 
 # audio + Bluetooth + microSD at boot (audio first, then the controller, then BlueZ)
-for u in ztoscirrusaudio.service zrn-bluetooth.service zrn-bluetooth-addr.service stararch-sdcard.service; do
+for u in ztoscirrusaudio.service zrn-bluetooth.service zrn-bluetooth-addr.service stararch-sdcard.service \
+	stararch-thermal.service stararch-battery-guard.service stararch-sensors.service; do
 	if [ -f "$R/etc/systemd/system/$u" ]; then
 		ln -sf "/etc/systemd/system/$u" "$R/etc/systemd/system/multi-user.target.wants/$u"
 	fi
 done
+# Optional userspace stacks: enable only when the package provided the unit.
+mkdir -p "$R/etc/systemd/system/sockets.target.wants" "$R/etc/systemd/system/timers.target.wants"
+for u in gpsd.socket; do
+	[ -f "$R/usr/lib/systemd/system/$u" ] && ln -sf "/usr/lib/systemd/system/$u" "$R/etc/systemd/system/sockets.target.wants/$u"
+done
+for u in neard.service systemd-oomd.service; do
+	[ -f "$R/usr/lib/systemd/system/$u" ] && ln -sf "/usr/lib/systemd/system/$u" "$R/etc/systemd/system/multi-user.target.wants/$u"
+done
+[ -f "$R/usr/lib/systemd/system/fstrim.timer" ] && ln -sf /usr/lib/systemd/system/fstrim.timer "$R/etc/systemd/system/timers.target.wants/fstrim.timer"
 if [ -f "$R/usr/lib/systemd/system/bluetooth.service" ]; then
 	ln -sf /usr/lib/systemd/system/bluetooth.service "$R/etc/systemd/system/multi-user.target.wants/bluetooth.service"
 fi
@@ -609,6 +622,13 @@ done
 [ -x "$MNT/usr/local/sbin/stararch-firmware" ] || { echo "missing stararch-firmware script" >&2; umount "$MNT"; exit 1; }
 grep -q 'by-partlabel/VENDOR' "$MNT/etc/fstab" || { echo "VENDOR mount missing from /etc/fstab" >&2; umount "$MNT"; exit 1; }
 [ -L "$MNT/etc/systemd/system/sysinit.target.wants/stararch-firmware.service" ] || { echo "stararch-firmware.service not enabled" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/usr/local/sbin/stararch-thermal" ] || { echo "missing stararch-thermal" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/usr/local/sbin/stararch-battery-guard" ] || { echo "missing stararch-battery-guard" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/stararch/thermal.conf" ] || { echo "missing thermal.conf" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/stararch/battery.conf" ] || { echo "missing battery.conf" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/udev/rules.d/70-stararch-sensors.rules" ] || { echo "missing sensor udev rules" >&2; umount "$MNT"; exit 1; }
+[ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-sensors.service" ] || { echo "stararch-sensors.service not enabled" >&2; umount "$MNT"; exit 1; }
+[ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-thermal.service" ] || { echo "stararch-thermal.service not enabled" >&2; umount "$MNT"; exit 1; }
 for bin in gnome-control-center gnome-software; do
 	if [ -x "$MNT/usr/bin/$bin" ]; then
 		echo "optional desktop command installed: $bin"

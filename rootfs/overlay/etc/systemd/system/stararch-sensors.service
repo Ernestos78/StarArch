@@ -1,0 +1,12 @@
+[Unit]
+Description=IIO sensor proxy (rotation, light sensor)
+ConditionPathExists=/usr/bin/iio-sensor-proxy
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/iio-sensor-proxy
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,8 @@
+# StarArch GPS: the BCM4775 receiver is behind the sensor hub and has no
+# mainline Linux driver, so no device is configured here. If a GNSS tty or
+# PPS device appears later, set it here (for example /dev/ttyGPS0) and start
+# gpsd.socket/gpsd.service.
+START_DAEMON="true"
+USBAUTO="true"
+DEVICES=""
+GPSD_OPTIONS="-n"

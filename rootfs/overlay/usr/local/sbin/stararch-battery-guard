@@ -1,0 +1,41 @@
+#!/bin/sh
+# StarArch battery guard: optional charge limit (default 80%), low battery
+# warning (15%) and clean shutdown (5%). Uses standard power_supply sysfs.
+CONF=/etc/stararch/battery.conf
+LIMIT=80
+LOW=15
+SHUTDOWN=5
+[ -r "$CONF" ] && . "$CONF"
+ONCE="${STARARCH_BATTERY_ONCE:-0}"
+
+log() {
+	echo "stararch-battery-guard: $*" > /dev/kmsg 2>/dev/null || true
+	echo "stararch-battery-guard: $*"
+}
+
+# Apply the charge limit if the charger exposes it (standard power_supply knob).
+for p in /sys/class/power_supply/*; do
+	[ -d "$p" ] || continue
+	[ -w "$p/charge_control_end_threshold" ] || continue
+	echo "${LIMIT:-80}" > "$p/charge_control_end_threshold" 2>/dev/null || true
+done
+
+warned_low=0
+while :; do
+	for p in /sys/class/power_supply/*; do
+		[ -r "$p/capacity" ] || continue
+		cap=$(cat "$p/capacity" 2>/dev/null || true)
+		case "$cap" in ''|*[!0-9]*) continue ;; esac
+		online=$(cat "$p/online" 2>/dev/null || echo 0)
+		if [ "$cap" -le "${SHUTDOWN:-5}" ] && [ "$online" != 1 ]; then
+			log "CRITICAL battery ${cap}% <= ${SHUTDOWN}%; powering off"
+			systemctl poweroff 2>/dev/null || poweroff 2>/dev/null || true
+		elif [ "$cap" -le "${LOW:-15}" ] && [ "$warned_low" -eq 0 ]; then
+			log "LOW battery ${cap}% <= ${LOW}%"
+			warned_low=1
+		fi
+	done
+	[ "$ONCE" = 1 ] && break
+	sleep 30
+done
+exit 0

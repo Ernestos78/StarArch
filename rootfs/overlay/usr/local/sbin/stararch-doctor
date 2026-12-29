@@ -1,6 +1,67 @@
 #!/bin/sh
 # Read-only StarArch hardware/network diagnostic report.
+# Usage: stararch-doctor [--sensors|--gps|--audio]
 set -u
+MODE=all
+case "${1:-}" in
+	--sensors) MODE=sensors ;;
+	--gps)     MODE=gps ;;
+	--audio)   MODE=audio ;;
+	""|--all)   MODE=all ;;
+	*) echo "usage: stararch-doctor [--sensors|--gps|--audio]" >&2; exit 2 ;;
+esac
+
+report_sensors() {
+	echo "=== Sensors (IIO) ==="
+	n=0
+	for dev in /sys/bus/iio/devices/iio:device*; do
+		[ -d "$dev" ] || continue
+		n=$((n + 1))
+		echo "-- $(basename "$dev") name=$(cat "$dev/name" 2>/dev/null || echo unknown)"
+		for ch in in_accel in_anglvel in_magn in_illuminance in_proximity in_pressure; do
+			if ls "$dev/${ch}"* >/dev/null 2>&1; then
+				echo "   OK      $ch"
+			else
+				echo "   MISSING $ch"
+			fi
+		done
+	done
+	if [ "$n" -eq 0 ]; then
+		echo "MISSING    no IIO devices. S9+ sensors sit behind the BCM4775 sensor hub,"
+		echo "           which has no mainline driver (BLOCKED_BY_NO_MAINLINE_DRIVER)."
+	fi
+	echo "iio-sensor-proxy: $(systemctl is-active iio-sensor-proxy 2>/dev/null || echo inactive) / stararch-sensors: $(systemctl is-active stararch-sensors 2>/dev/null || echo inactive)"
+}
+
+report_gps() {
+	echo "=== GNSS / GPS ==="
+	echo "BCM4775 sensor hub + GNSS: no mainline SPI/bbd driver -> BLOCKED_BY_NO_MAINLINE_DRIVER"
+	echo "gpsd: $(systemctl is-active gpsd 2>/dev/null || systemctl is-active gpsd.socket 2>/dev/null || echo inactive)"
+	if command -v cgps >/dev/null 2>&1; then
+		echo "cgps available: run 'cgps -s' after a GNSS device appears"
+	else
+		echo "cgps not installed (gpsd package)"
+	fi
+	echo "GNSS tty devices: $(ls /dev/ttyGPS* /dev/ttySAC* 2>/dev/null | tr '\n' ' ')"
+}
+
+report_audio() {
+	echo "=== Audio ==="
+	if [ -r /proc/asound/cards ]; then
+		cat /proc/asound/cards
+	else
+		echo "no /proc/asound/cards (sound modules not loaded)"
+	fi
+	if command -v aplay >/dev/null 2>&1; then aplay -l 2>&1 | head -n 20 || true; fi
+	for s in ztoscirrusaudio.service pipewire.service wireplumber.service; do
+		echo "$s: $(systemctl is-active "$s" 2>/dev/null || echo inactive)"
+	done
+}
+
+if [ "$MODE" = sensors ]; then report_sensors; exit 0; fi
+if [ "$MODE" = gps ]; then report_gps; exit 0; fi
+if [ "$MODE" = audio ]; then report_audio; exit 0; fi
+
 echo "=== StarArch system ==="
 uname -a
 cat /etc/stararch-release 2>/dev/null || cat /etc/os-release 2>/dev/null || true
@@ -60,6 +121,10 @@ for c in lspci iw wpa_supplicant kgx; do
 done
 command -v gnome-control-center 2>/dev/null || echo "optional GNOME Settings app is not installed"
 
+report_sensors
+report_gps
+report_audio
+
 echo
 echo "=== Feature summary ==="
 check() { if sh -c "$2" >/dev/null 2>&1; then echo "OK    $1"; else echo "FAIL  $1"; fi; }
@@ -74,6 +139,22 @@ check "Battery level"          'grep -q . /sys/class/power_supply/*/capacity'
 check "Touchscreen/input"      'ls /dev/input/event*'
 check "Compressed swap (zram)" 'grep -q zram /proc/swaps'
 check "microSD card (if inserted)" 'ls /sys/block/mmcblk*'
+check "Accelerometer (IIO in_accel)" 'ls /sys/bus/iio/devices/iio:device*/in_accel*'
+check "Gyroscope (IIO in_anglvel)"   'ls /sys/bus/iio/devices/iio:device*/in_anglvel*'
+check "Compass (IIO in_magn)"        'ls /sys/bus/iio/devices/iio:device*/in_magn*'
+check "Light sensor (in_illuminance)" 'ls /sys/bus/iio/devices/iio:device*/in_illuminance*'
+check "Proximity (in_proximity)"     'ls /sys/bus/iio/devices/iio:device*/in_proximity*'
+check "Barometer (in_pressure)"      'ls /sys/bus/iio/devices/iio:device*/in_pressure*'
+check "NFC device"                   'ls /sys/class/nfc/* /dev/nfc*'
+check "Camera video node"            'ls /dev/video*'
+check "Torch LED"                    'ls /sys/class/leds/*:torch'
+check "Vibrator (ff-memless)"        'ls /sys/class/input/event*'
+check "CPU governor schedutil"       'grep -q schedutil /sys/devices/system/cpu/cpufreq/policy*/scaling_governor'
+check "Thermal zones"                'ls /sys/class/thermal/thermal_zone*'
+check "systemd-oomd active"          'systemctl is-active --quiet systemd-oomd'
+check "fstrim timer"                 'systemctl is-active --quiet fstrim.timer'
+check "stararch-thermal active"      'systemctl is-active --quiet stararch-thermal'
+check "stararch-battery-guard active" 'systemctl is-active --quiet stararch-battery-guard'
 echo "Charger type: $(cat /sys/bus/i2c/drivers/s9p-max77705-muic/*/charger_type 2>/dev/null || echo unknown)"
 for b in /sys/class/power_supply/*; do
     echo "-- $b"; grep -E 'STATUS|CAPACITY=|TEMP=|CURRENT|VOLTAGE_NOW' "$b/uevent" 2>/dev/null || true

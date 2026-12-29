@@ -1,0 +1,13 @@
+[Unit]
+Description=StarArch thermal guard (warn at 85C, poweroff at 95C)
+After=multi-user.target
+ConditionPathExists=/sys/class/thermal
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/stararch-thermal
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

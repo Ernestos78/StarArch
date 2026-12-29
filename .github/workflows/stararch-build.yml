@@ -53,7 +53,7 @@ env:
   KERNEL_COMMIT: 8cd9520d35a6c38db6567e97dd93b1f11f185dc6
   KERNEL_URL: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
   BOOT_PARTITION_BYTES: '57671680'
-  STARARCH_SPEC_SHA256: c8df86edcb3de5dd79d5123b23082c44d284fc579e54035cb77cccb8034e10dc
+  STARARCH_SPEC_SHA256: 0d0e1752ccc839c352dc5bb323d882b9ced85a5dd3db0868836b8bbdafb8250b
 
 jobs:
   # ---------------------------------------------------------------- rootfs ---
@@ -227,7 +227,7 @@ jobs:
           bash scripts/build-kernel.sh stararch-star2lte-boot \
             --device star2lte \
             --fallback recovery \
-            --power --touch --cpufreq --wlan "${GPU_FLAGS[@]}"
+            --power --touch --cpufreq --wlan --sensors "${GPU_FLAGS[@]}"
           cp out/stararch-star2lte-boot.img build/boot-s9plus.img
           cp out/stararch-star2lte-boot.config build/boot-s9plus.config 2>/dev/null || true
           cp out/stararch-star2lte-boot.dts build/boot-s9plus.dts 2>/dev/null || true
@@ -244,6 +244,10 @@ jobs:
           grep -qx 'CONFIG_BRCMFMAC=m' build/boot-s9plus.config
           grep -qx 'CONFIG_BRCMUTIL=m' build/boot-s9plus.config
           grep -Eq '^CONFIG_EXTRA_FIRMWARE=""$' build/boot-s9plus.config
+          for sym in IIO IIO_SYSFS_TRIGGER LSM6DSX LSM6DSX_I2C AK8975 IIO_ST_PRESS \
+            IIO_ST_PRESS_I2C NFC NFC_NXP_NCI NFC_NXP_NCI_I2C LEDS_CLASS THERMAL CPU_THERMAL; do
+            grep -Eq "^CONFIG_${sym}=[ym]$" build/boot-s9plus.config || { echo "ERROR: CONFIG_${sym} missing"; exit 1; }
+          done
           test -s build/linux-7.1/out/drivers/net/wireless/broadcom/brcm80211/brcmfmac/brcmfmac.ko
           echo "No firmware embedded; brcmfmac (module) loads it from VENDOR at boot."
 
@@ -397,6 +401,16 @@ jobs:
           grep -Fq 'samsung,star2lte' "$tmp/safe-default.dts"
           rm -rf "$tmp"
           sh -n rootfs/overlay/usr/local/sbin/stararch-doctor
+          sh -n rootfs/overlay/usr/local/sbin/stararch-thermal
+          sh -n rootfs/overlay/usr/local/sbin/stararch-battery-guard
+          sh -n scripts/test-sensors.sh scripts/test-camera.sh scripts/test-stability.sh
+          tmp_iio=$(mktemp -d)
+          mkdir -p "$tmp_iio/iio:device0"
+          echo lsm6dsx > "$tmp_iio/iio:device0/name"
+          echo 1 > "$tmp_iio/iio:device0/in_accel_x_raw"
+          echo 2 > "$tmp_iio/iio:device0/in_anglvel_x_raw"
+          STARARCH_IIO_ROOT="$tmp_iio" sh scripts/test-sensors.sh | grep -q 'in_anglvel'
+          rm -rf "$tmp_iio"
           bash scripts/test-update-binary.sh
 
       - name: Assemble + verify StarArch-star2lte-TWRP.zip
@@ -454,6 +468,14 @@ jobs:
           test -x "$MNT/usr/local/sbin/stararch-firmware"
           grep -q 'by-partlabel/VENDOR' "$MNT/etc/fstab"
           test -L "$MNT/etc/systemd/system/sysinit.target.wants/stararch-firmware.service"
+          test -x "$MNT/usr/local/sbin/stararch-thermal"
+          test -x "$MNT/usr/local/sbin/stararch-battery-guard"
+          test -s "$MNT/etc/stararch/thermal.conf"
+          test -s "$MNT/etc/stararch/battery.conf"
+          test -s "$MNT/etc/udev/rules.d/70-stararch-sensors.rules"
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-sensors.service"
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-thermal.service"
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-battery-guard.service"
           for fb in calliope_sram.bin calliope_iva.bin calliope_dram.bin brcm/brcmfmac4361-pcie.bin brcm/BCM4361B2.hcd; do
             test ! -e "$MNT/usr/lib/firmware/$fb"
           done

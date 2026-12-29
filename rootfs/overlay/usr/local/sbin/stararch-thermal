@@ -1,0 +1,42 @@
+#!/bin/sh
+# StarArch thermal guard. Reads all thermal zones and warns at WARN_C,
+# requests a clean poweroff at SHUTDOWN_C. Kernel cpufreq/thermal already
+# throttles; this is the userspace safety net.
+CONF=/etc/stararch/thermal.conf
+WARN_C=85
+SHUTDOWN_C=95
+[ -r "$CONF" ] && . "$CONF"
+ONCE="${STARARCH_THERMAL_ONCE:-0}"
+
+max_temp_c() {
+	best=""
+	for z in /sys/class/thermal/thermal_zone*/temp; do
+		[ -r "$z" ] || continue
+		t=$(cat "$z" 2>/dev/null || true)
+		case "$t" in ''|*[!0-9-]*) continue ;; esac
+		c=$((t / 1000))
+		if [ -z "$best" ] || [ "$c" -gt "$best" ]; then best=$c; fi
+	done
+	printf '%s' "$best"
+}
+
+log() {
+	echo "stararch-thermal: $*" > /dev/kmsg 2>/dev/null || true
+	echo "stararch-thermal: $*"
+}
+
+log "thermal guard started: warn=${WARN_C}C shutdown=${SHUTDOWN_C}C"
+while :; do
+	t=$(max_temp_c)
+	if [ -n "$t" ]; then
+		if [ "$t" -ge "${SHUTDOWN_C:-95}" ]; then
+			log "CRITICAL ${t}C >= ${SHUTDOWN_C}C; powering off"
+			systemctl poweroff 2>/dev/null || poweroff 2>/dev/null || true
+		elif [ "$t" -ge "${WARN_C:-85}" ]; then
+			log "WARNING ${t}C >= ${WARN_C}C; thermal throttling"
+		fi
+	fi
+	[ "$ONCE" = 1 ] && break
+	sleep 10
+done
+exit 0

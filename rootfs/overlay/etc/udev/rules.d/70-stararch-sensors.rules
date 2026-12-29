@@ -1,0 +1,8 @@
+# StarArch sensors / LEDs / NFC: allow the local seat user (stararch) to read
+# IIO channels, notification LEDs and NFC devices.
+SUBSYSTEM=="iio", TAG+="uaccess"
+SUBSYSTEM=="input", TAG+="uaccess"
+SUBSYSTEM=="leds", TAG+="uaccess", RUN+="/bin/chmod 0664 /sys%p/brightness /sys%p/max_brightness"
+SUBSYSTEM=="nfc", TAG+="uaccess"
+KERNEL=="video[0-9]*", SUBSYSTEM=="video4linux", TAG+="uaccess"
+KERNEL=="media[0-9]*", SUBSYSTEM=="media", TAG+="uaccess"

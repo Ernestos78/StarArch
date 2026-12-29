@@ -1113,3 +1113,16 @@
 		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
 	};
 };
+
+/*
+ * Sensors / GNSS / NFC / camera on star2lte:
+ * The accelerometer, gyroscope, compass, light/proximity and pressure
+ * sensors sit behind the Broadcom BCM4775 sensor hub (SSP), together with
+ * the GNSS receiver. Mainline Linux has no BCM4775 SSP hub driver; Samsung
+ * ships a proprietary SensorHub patch. The standard IIO drivers (LSM6DSX,
+ * AK8975, IIO_ST_PRESS) are enabled in the kernel so they can bind once a
+ * hub driver exists. No board node is invented here, and no firmware blob is
+ * shipped. NFC uses the NXP NCI driver; the star2lte board node is unverified.
+ * Camera needs the Exynos9810 FIMC-IS/CSIS stack and proprietary firmware:
+ * no mainline driver exists. See README.md "Sensors" and "Camera".
+ */
