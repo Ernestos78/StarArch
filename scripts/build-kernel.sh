@@ -205,6 +205,8 @@ for sym in ARCH_ACTIONS ARCH_AIROHA ARCH_SUNXI ARCH_ALPINE ARCH_APPLE ARCH_BCM \
 	STAGING COMEDI GREYBUS FPGA MAILBOX_TEST TEE OPTEE \
 	SERIAL_8250 I2C_MUX SPI_MEM MTD_SPI_NOR \
 	COMPAT DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT FTRACE STACK_TRACER \
+	LOCKDEP PROVE_LOCKING DEBUG_ATOMIC_SLEEP SCHED_DEBUG DEBUG_LIST \
+	DEBUG_OBJECTS SLUB_DEBUG KASAN UBSAN \
 	SECURITY_SELINUX SECURITY_APPARMOR SECURITY_SMACK SECURITY_TOMOYO \
 	NET_SCHED NET_CLS_ACT IP_VS BRIDGE VLAN_8021Q \
 	TYPEC WATCHDOG_NOWAYOUT \
@@ -233,11 +235,14 @@ for sym in BLK_DEV_INITRD DRM DRM_EXYNOS_BOOTFB DRM_FBDEV_EMULATION \
 	SECURITY_LANDLOCK \
 	TIMERFD EPOLL UNIX INET IPV6 PACKET TUN ZRAM FUSE_FS \
 	HID_SUPPORT HID HID_GENERIC UHID WIREGUARD ZRAM_BACKEND_ZSTD \
-	THERMAL THERMAL_OF CPU_THERMAL DEVFREQ_THERMAL THERMAL_GOV_STEP_WISE \
+	HZ_300 PREEMPT \
+	THERMAL THERMAL_OF CPU_THERMAL DEVFREQ_THERMAL PM_DEVFREQ \
+	DEVFREQ_GOV_SIMPLE_ONDEMAND THERMAL_GOV_STEP_WISE \
 	THERMAL_GOV_USER_SPACE ENERGY_MODEL LEDS_CLASS LEDS_TRIGGERS \
-	INPUT_FF_MEMLESS; do
+	INPUT_FF_MEMLESS DMA_SHARED_BUFFER SYNC_FILE; do
 	cfg --enable "$sym"
 done
+cfg --set-val HZ 300
 # Bluetooth LE pairing looks these algorithms up by name at runtime; the
 # Bluetooth stack itself is a module, so keep every algorithm built in. That
 # also keeps crypto out of the module staging path (no alg-name autoloading).
@@ -322,11 +327,25 @@ fi
 # No proprietary sensor firmware is ever embedded.
 if [ -n "$SENSORS" ]; then
 	for sym in IIO IIO_BUFFER IIO_KFIFO_BUF IIO_TRIGGERED_BUFFER IIO_SYSFS_TRIGGER \
-		IIO_CONFIGFS LSM6DSX LSM6DSX_I2C LSM6DSX_SPI AK8975 IIO_ST_PRESS \
-		IIO_ST_PRESS_I2C IIO_ST_PRESS_SPI LPS22HB NFC NFC_NCI NFC_NXP_NCI \
+		IIO_CONFIGFS IIO_ST_LSM6DSX IIO_ST_LSM6DSX_I2C AK8975 IIO_ST_PRESS \
+		IIO_ST_PRESS_I2C LPS22HB NFC NFC_NCI NFC_NXP_NCI \
 		NFC_NXP_NCI_I2C NFC_DIGITAL; do
 		cfg --enable "$sym"
 	done
+fi
+# Hardware video decode: the new Exynos-MFC driver (VIDEO_EXYNOS_MFC) may or
+# may not be in this kernel tree. Enable it only when it exists, and only if
+# the board has a matching node. No firmware is ever embedded: a driver that
+# uses request_firmware() can load mfc_fw.bin from VENDOR via /lib/firmware.
+HAS_EXYNOS_MFC=0
+if grep -rq 'config VIDEO_EXYNOS_MFC' "$SRC/drivers/media/platform/samsung" 2>/dev/null; then
+	HAS_EXYNOS_MFC=1
+	cfg --enable MEDIA_SUPPORT
+	cfg --enable VIDEO_DEV
+	cfg --enable V4L2_MEM2MEM_DEV
+	cfg --enable VIDEO_EXYNOS_MFC
+else
+	echo "NOTE: VIDEO_EXYNOS_MFC is not in this kernel tree; hardware video decode is BLOCKED" >&2
 fi
 cfg --set-str INITRAMFS_SOURCE "$LIST"
 cfg --set-val CMA_SIZE_MBYTES 128
@@ -334,7 +353,7 @@ cfg --set-str LOCALVERSION "-stararch"
 # The watchdog is armed by uniLoader and again by the clock-gates node, then
 # taken over by s3c2410_wdt (tmr_atboot). The kernel pets it until userspace
 # opens /dev/watchdog, so a wedged kernel resets into the fallback target.
-CMDLINE="console=tty0 console=ramoops-1 loglevel=7 panic=5 keep_bootcon maxcpus=8 s9p_vendor_m3_defaults s3c2410_wdt.tmr_atboot=1 s3c2410_wdt.tmr_margin=60${EXTRA:+ $EXTRA}"
+CMDLINE="console=tty0 console=ramoops-1 loglevel=7 panic=5 keep_bootcon maxcpus=8 cpufreq.default_governor=schedutil s9p_vendor_m3_defaults s3c2410_wdt.tmr_atboot=1 s3c2410_wdt.tmr_margin=60${EXTRA:+ $EXTRA}"
 cfg --set-str CMDLINE "$CMDLINE"
 make -s O=out olddefconfig
 if [ -n "$WLAN" ]; then
@@ -361,17 +380,39 @@ if [ -n "$WLAN" ]; then
 	}
 	grep -E '^CONFIG_(PCI|PCI_MSI|PCIE_DW|PCIE_DW_HOST|PCIE_EXYNOS9810|WLAN|WIRELESS|CFG80211|BRCMUTIL|BRCMFMAC|BRCMFMAC_PCIE|EXTRA_FIRMWARE)=' out/.config
 fi
+if [ -n "$GPU" ]; then
+	for sym in DRM_PANFROST PM_DEVFREQ DEVFREQ_GOV_SIMPLE_ONDEMAND DMA_SHARED_BUFFER SYNC_FILE; do
+		grep -Eq "^CONFIG_${sym}=[ym]$" out/.config || {
+			echo "ERROR: required GPU/display kernel option CONFIG_${sym} is not enabled" >&2
+			exit 1
+		}
+	done
+	grep -E '^CONFIG_DEVFREQ_GOV_(SIMPLE_ONDEMAND|PERFORMANCE)=' out/.config || true
+fi
+grep -qx 'CONFIG_HZ=300' out/.config || { echo "ERROR: CONFIG_HZ must be 300" >&2; exit 1; }
+for sym in THERMAL CPU_THERMAL ENERGY_MODEL WATCHDOG S3C2410_WATCHDOG ZRAM ZRAM_BACKEND_ZSTD; do
+	grep -Eq "^CONFIG_${sym}=[ym]$" out/.config || {
+		echo "ERROR: required stability kernel option CONFIG_${sym} is not enabled" >&2
+		exit 1
+	}
+done
+if [ "$HAS_EXYNOS_MFC" = 1 ]; then
+	grep -Eq '^CONFIG_VIDEO_EXYNOS_MFC=[ym]$' out/.config || {
+		echo "WARNING: VIDEO_EXYNOS_MFC exists but is not enabled (missing dependency)" >&2
+	}
+fi
 if [ -n "$SENSORS" ]; then
-	for sym in IIO IIO_SYSFS_TRIGGER LSM6DSX LSM6DSX_I2C AK8975 IIO_ST_PRESS \
-		IIO_ST_PRESS_I2C NFC NFC_NXP_NCI NFC_NXP_NCI_I2C LEDS_CLASS THERMAL \
-		CPU_THERMAL; do
+	for sym in IIO IIO_SYSFS_TRIGGER IIO_ST_LSM6DSX IIO_ST_LSM6DSX_I2C AK8975 \
+		IIO_ST_PRESS IIO_ST_PRESS_I2C NFC NFC_NXP_NCI NFC_NXP_NCI_I2C \
+		LEDS_CLASS THERMAL CPU_THERMAL; do
 		grep -Eq "^CONFIG_${sym}=[ym]$" out/.config || {
 			echo "ERROR: required sensor/NFC kernel option CONFIG_${sym} is not enabled" >&2
 			exit 1
 		}
 	done
-	grep -E '^CONFIG_(IIO|IIO_SYSFS_TRIGGER|LSM6DSX|LSM6DSX_I2C|LSM6DSX_SPI|AK8975|IIO_ST_PRESS|IIO_ST_PRESS_I2C|NFC|NFC_NXP_NCI|NFC_NXP_NCI_I2C|LEDS_CLASS|THERMAL|CPU_THERMAL)=' out/.config || true
+	grep -E '^CONFIG_(IIO|IIO_SYSFS_TRIGGER|IIO_ST_LSM6DSX|IIO_ST_LSM6DSX_I2C|AK8975|IIO_ST_PRESS|IIO_ST_PRESS_I2C|NFC|NFC_NXP_NCI|NFC_NXP_NCI_I2C|LEDS_CLASS|THERMAL|CPU_THERMAL)=' out/.config || true
 fi
+grep -E '^CONFIG_(PREEMPT|PREEMPT_DYNAMIC|HZ|HZ_300|PM_DEVFREQ|DEVFREQ_GOV_SIMPLE_ONDEMAND|DRM_PANFROST|VIDEO_EXYNOS_MFC|DMA_SHARED_BUFFER|SYNC_FILE)=' out/.config || true
 grep -E '^CONFIG_(CMDLINE|SCSI_UFS_EXYNOS9810|USB_CONFIGFS_NCM|S3C2410_WATCHDOG|PSTORE_RAM|DRM_EXYNOS_BOOTFB|PHY_EXYNOS5_USBDRD|USB_DWC3_GADGET|USB_DWC3_MODE)' out/.config ||
 	true
 grep -E '^(# )?CONFIG_(S9P_ACPM|ARM_S9P_CPUFREQ|DRM_PANFROST|DRM_S9P_DECON|CPU_FREQ)[ =]' out/.config || true
