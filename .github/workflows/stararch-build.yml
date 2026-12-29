@@ -32,7 +32,7 @@ on:
         required: false
         default: ''
   push:
-    branches: [stararch-mainline]
+    branches: [main]
     paths:
       - '.github/workflows/stararch-build.yml'
       - 'scripts/**'

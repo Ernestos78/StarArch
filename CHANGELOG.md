@@ -32,7 +32,7 @@
 - Installer aborts with a clear error if VENDOR is missing; still writes only BOOT and USERDATA
 - regulatory.db comes from the Arch Linux ARM wireless-regdb package (ISC), not vendored
 
-## Unreleased (PR #2, not yet tested on hardware)
+## Unreleased (usability, not yet tested on hardware)
 - USB cable networking (172.16.42.1)
 - Temperature-guarded faster charging over 5 V
 - HID/UHID, WireGuard, zstd for zram

@@ -3,7 +3,7 @@
 <p align="center"><b>Real Arch Linux ARM on the Samsung Galaxy S9+.</b><br>
 Mainline Linux kernel, Phosh mobile shell, no Android userspace.</p>
 <p align="center"><code>SM-G965F</code> · <code>star2lte</code> · <code>Exynos 9810</code> · experimental</p>
-<p align="center"><a href="../../actions/workflows/stararch-build.yml"><img src="../../actions/workflows/stararch-build.yml/badge.svg?branch=stararch-mainline" alt="build status"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0-blue" alt="GPL-2.0"></a></p>
+<p align="center"><a href="../../actions/workflows/stararch-build.yml"><img src="../../actions/workflows/stararch-build.yml/badge.svg?branch=main" alt="build status"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0-blue" alt="GPL-2.0"></a></p>
 
 ## <img src="assets/icons/open-source.svg" width="28" align="center" alt=""> Purpose
 
@@ -24,7 +24,7 @@ Tested on a single phone. "Builds in CI" does not mean "works on hardware".
 |---|---|
 | Boot into Arch Linux ARM | works |
 | Phosh interface | works |
-| Wi-Fi | works |
+| Wi-Fi | worked on an earlier build; the new firmware loading from `VENDOR` is not yet tested on hardware |
 | GNSS / GPS | BLOCKED_BY_NO_MAINLINE_DRIVER: BCM4775 sensor hub, no mainline SPI driver |
 | Accelerometer, gyroscope, compass, light, proximity, pressure | BLOCKED_BY_NO_MAINLINE_DRIVER: BCM4775 sensor hub, no mainline driver; IIO + drivers + iio-sensor-proxy are installed and ready |
 | NFC | unverified: NXP NCI driver enabled, no star2lte board node |
