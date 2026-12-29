@@ -65,8 +65,8 @@ this repository.** If `VENDOR` is missing, the installer stops with an error.
 
 ## <img src="assets/icons/terminal.svg" width="28" align="center" alt=""> First login
 
-Default password for `root` and `stararch` is **1234**, and SSH password login is enabled.
-**Change it right away** with `passwd` (for both users), before putting the phone on a network you do not trust.
+**Default password for `root` and `stararch` is **1234**, and SSH password login is enabled.**
+**Change it right away with `passwd` (for both users), before putting the phone on a network you do not trust.**
 
 ## <img src="assets/icons/gpu.svg" width="28" align="center" alt=""> Build it yourself
 
@@ -91,7 +91,7 @@ Test reports from real SM-G965F phones are the most useful help. Open an issue w
 
 ## Credits
 
-Board support comes from the [star2lte mainline port](https://github.com/SheroAbi/galaxy-s9plus-mainline-linux) by way of ztOS, plus [uniLoader](https://github.com/ivoszbg/uniLoader), [Linux](https://kernel.org), [Arch Linux ARM](https://archlinuxarm.org) and [Phosh](https://phosh.mobi).
+Board support comes from the star2lte mainline port by way of ztOS / Zerone Laboratories, SheroAbi, uniLoader, Linux, Arch Linux ARM, and Phosh. Full credits: see third_party/s9plus/THIRD-PARTY.md
 
 ## License
 
