@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: GPL-2.0-only
+import { Theme, Card, Button, Backgrounds, Backdrop } from "theme.slint";
+
+export struct FileItem { name: string, detail: string, is-dir: bool, is-image: bool }
+
+component FilesView inherits Rectangle {
+    in property <[FileItem]> files;
+    in property <string> path;
+    in property <string> message;
+    in property <bool> can-paste;
+    in-out property <int> selected: -1;
+    property <bool> confirm;
+    callback open(int);
+    callback up;
+    callback copy(int, bool);
+    callback paste;
+    callback delete(int);
+    callback wallpaper(int);
+
+    Text { x: 32px; y: 24px; text: "Fișiere"; color: Theme.text; font-size: 48px; font-weight: 700; }
+    Text { x: 32px; y: 96px; width: parent.width - 64px; text: root.message == "" ? root.path : root.message; color: Theme.dim; font-size: 22px; overflow: elide; }
+    HorizontalLayout {
+        y: 140px; height: 72px; padding-left: 24px; padding-right: 24px; spacing: 12px;
+        Button { label: "Înapoi"; tapped => { root.selected = -1; root.up(); } }
+        Button { label: "Lipește"; enabled: root.can-paste; tapped => { root.paste(); } }
+    }
+    Flickable {
+        y: 232px;
+        height: parent.height - 232px - (root.selected >= 0 ? 200px : 0px);
+        viewport-width: self.width;
+        viewport-height: root.files.length * 100px;
+        for f[i] in root.files: Rectangle {
+            y: i * 100px; x: 24px; width: root.width - 48px; height: 90px;
+            border-radius: 22px;
+            background: root.selected == i ? Theme.accent.with-alpha(0.3) : Theme.card;
+            Rectangle {
+                x: 18px; y: 21px; width: 48px; height: 48px; border-radius: 14px;
+                background: f.is-dir ? Theme.accent : Theme.line;
+                Text { text: f.is-dir ? "▸" : f.is-image ? "◩" : "≡"; color: white; font-size: 26px; }
+            }
+            Text { x: 86px; y: 14px; width: parent.width - 190px; text: f.name; color: Theme.text; font-size: 26px; overflow: elide; }
+            Text { x: 86px; y: 52px; text: f.detail; color: Theme.dim; font-size: 19px; }
+            TouchArea { clicked => { root.selected = -1; root.open(i); } }
+            // Separate target for actions, so a tap on the row only opens.
+            Rectangle {
+                x: parent.width - 90px; width: 90px;
+                Text { text: "⋮"; color: Theme.text; font-size: 36px; }
+                TouchArea { clicked => { root.confirm = false; root.selected = root.selected == i ? -1 : i; } }
+            }
+        }
+    }
+    if root.selected >= 0 && root.selected < root.files.length: Card {
+        x: 24px; y: parent.height - 190px; width: parent.width - 48px; height: 180px;
+        VerticalLayout {
+            padding: 16px; spacing: 12px;
+            Text {
+                text: root.confirm ? "Ștergi definitiv „" + root.files[root.selected].name + "”?" : root.files[root.selected].name;
+                color: Theme.text; font-size: 22px; overflow: elide;
+            }
+            if !root.confirm: HorizontalLayout {
+                spacing: 10px;
+                Button { label: "Copiază"; tapped => { root.copy(root.selected, false); root.selected = -1; } }
+                Button { label: "Mută"; tapped => { root.copy(root.selected, true); root.selected = -1; } }
+                Button { label: "Fundal"; enabled: root.files[root.selected].is-image; tapped => { root.wallpaper(root.selected); root.selected = -1; } }
+                Button { label: "Șterge"; tapped => { root.confirm = true; } }
+            }
+            if root.confirm: HorizontalLayout {
+                spacing: 10px;
+                Button { label: "Renunță"; tapped => { root.confirm = false; } }
+                Button { label: "Șterge"; primary: true; tapped => { root.confirm = false; root.delete(root.selected); root.selected = -1; } }
+            }
+        }
+    }
+}
+
+export component FilesWindow inherits Window {
+    title: "Fișiere";
+    preferred-width: 720px;
+    preferred-height: 1416px;
+    background: #0b0a1f;
+    in property <int> background-index;
+    in property <image> picture;
+    in property <[FileItem]> files;
+    in property <string> path;
+    in property <string> message;
+    in property <bool> can-paste;
+    callback open-file(int);
+    callback up;
+    callback copy-file(int, bool);
+    callback paste;
+    callback delete-file(int);
+    callback wallpaper(int);
+
+    Backdrop { index: root.background-index; picture: root.picture; }
+    FilesView {
+        files: root.files;
+        path: root.path;
+        message: root.message;
+        can-paste: root.can-paste;
+        open(i) => { root.open-file(i); }
+        up => { root.up(); }
+        copy(i, cut) => { root.copy-file(i, cut); }
+        paste => { root.paste(); }
+        delete(i) => { root.delete-file(i); }
+        wallpaper(i) => { root.wallpaper(i); }
+    }
+}

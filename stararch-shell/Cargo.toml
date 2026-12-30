@@ -15,12 +15,18 @@ publish = false
 slint = { version = "1.19.1", default-features = false, features = [
     "std",
     "compat-1-18",
-    "backend-winit",
+    "backend-winit-wayland",
+    # For previewing on a desktop.
+    "backend-winit-x11",
     "renderer-femtovg",
     "renderer-software",
 ] }
 # Local clock only.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Bottom bar: layer-shell and the list of open windows.
+smithay-client-toolkit = { version = "0.20", default-features = false }
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
 # Steady 60 fps on Mali-G72. Thin LTO keeps the link step smaller than full LTO.
 [profile.release]

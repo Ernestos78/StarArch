@@ -47,27 +47,32 @@ The choice is saved in `~/.config/stararch-shell.background`.
 
 Defined in `Theme` in `ui/main.slint`; use them instead of new colors.
 
+## Separate apps and the bottom bar
+
+Files and Settings are separate programs with `.desktop` entries. `stararch-bar` stays above every app:
+close the current app, go home, show or hide the keyboard (squeekboard).
+Tested in sway on a PC (home and close buttons). Not tested on the phone; the keyboard button is untested.
+Still missing: lock screen, notifications, list of recent apps.
+
+## Try it on the phone (no reflash)
+
+Download the `stararch-shell-aarch64` artifact from the `stararch-shell` workflow, unpack it on the phone, then:
+
+```sh
+mkdir shell && tar -C shell -xzf stararch-shell-aarch64.tar.gz
+sudo ./shell/install.sh
+sudo stararch-ui shell && sudo systemctl restart greetd
+```
+
+Back to Phosh (also works over SSH): `sudo stararch-ui phosh && sudo systemctl restart greetd`.
+If the session ends in the first minute, Phosh starts automatically.
+
 ## Files
 
 | File | Role |
 | --- | --- |
-| `ui/main.slint` | All screens |
-| `src/main.rs` | Wiring and refresh |
-| `src/apps.rs` | `.desktop` files, icons, launching |
-| `src/system.rs` | Battery, brightness, Wi-Fi |
-| `src/files.rs` | File operations |
-| `src/browser.rs` | File manager and background wiring |
-
-## Run
-
-Needs rustc 1.95 or newer (Slint 1.19). Full Arch Linux ARM install notes, and how to start this instead of Phosh, come in step 8.
-
-System libraries the Slint winit backend expects: `pkgconf`, `fontconfig`, `libxkbcommon`, Wayland (and X11 only if you preview on a desktop).
-
-```sh
-cd stararch-shell
-cargo run
-```
-
-Source in this directory is GPL-2.0-only, same as the rest of StarArch.
-Slint is used under its royalty-free license, not the GPL-3 option.
+| `ui/home.slint`, `ui/files.slint`, `ui/settings.slint` | One per app |
+| `ui/theme.slint` | Design tokens and shared components |
+| `src/bin/` | `stararch-shell`, `-files`, `-settings`, `-bar` |
+| `src/` | Shared code: apps, files, system, background |
+| `data/` | Session scripts, installer, `.desktop` files |

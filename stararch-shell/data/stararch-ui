@@ -1,0 +1,12 @@
+#!/bin/sh
+# Choose the interface for the next boot: stararch-ui shell|phosh
+set -eu
+conf=/etc/greetd/config.toml
+case "${1:-}" in
+shell) cmd=/usr/local/bin/stararch-start ;;
+phosh) cmd=phosh-session ;;
+*) echo "usage: sudo stararch-ui shell|phosh" >&2; exit 2 ;;
+esac
+[ -f "$conf.phosh-backup" ] || cp "$conf" "$conf.phosh-backup"
+sed -i "s|^command = .*|command = \"$cmd\"|" "$conf"
+echo "Done. Restart with: sudo systemctl restart greetd"

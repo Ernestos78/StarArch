@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: GPL-2.0-only
+import { Theme, Card, Button, Backgrounds, Backdrop } from "theme.slint";
+
+export struct AppItem { name: string, letter: string, icon: image, has-icon: bool }
+
+component Star inherits Path {
+    viewbox-width: 128;
+    viewbox-height: 128;
+    fill: Theme.text;
+    commands: "M 64 6 C 69 45 83 59 122 64 C 83 69 69 83 64 122 C 59 83 45 69 6 64 C 45 59 59 45 64 6 Z";
+}
+
+component StatusBar inherits Rectangle {
+    in property <string> time;
+    in property <int> battery;
+    in property <int> signal;
+    height: 64px;
+    HorizontalLayout {
+        padding-left: 32px;
+        padding-right: 32px;
+        spacing: 16px;
+        Text { text: root.time; color: Theme.text; font-size: 26px; font-weight: 700; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        // Wi-Fi strength, hidden when not connected.
+        if root.signal > 0: HorizontalLayout {
+            spacing: 4px;
+            for i in 4: Rectangle {
+                width: 6px;
+                Rectangle {
+                    y: parent.height - self.height - 22px;
+                    height: 7px + i * 5px;
+                    border-radius: 2px;
+                    background: root.signal > i * 25 ? Theme.text : Theme.line;
+                }
+            }
+        }
+        Text {
+            text: root.battery < 0 ? "" : root.battery + "%";
+            color: Theme.text; font-size: 24px; vertical-alignment: center;
+        }
+    }
+}
+
+component Tile inherits Rectangle {
+    in property <AppItem> app;
+    in property <int> index;
+    callback tapped;
+    property <[color]> tops: [#6d7cff, #ff7aa2, #2fd4c0, #ffb347, #b07cff, #4fb8ff];
+    property <[color]> bottoms: [#3b3fb8, #b8356a, #12766f, #c25a12, #6330b0, #1f5fb8];
+    height: 168px;
+
+    icon := Rectangle {
+        y: 0;
+        x: (parent.width - self.width) / 2;
+        width: 112px;
+        height: 112px;
+        border-radius: 32px;
+        background: root.app.has-icon ? Theme.card
+            : @linear-gradient(160deg, tops[mod(root.index, 6)] 0%, bottoms[mod(root.index, 6)] 100%);
+        opacity: touch.pressed ? 0.6 : 1;
+        if root.app.has-icon: Image { width: 80px; height: 80px; source: root.app.icon; image-fit: contain; }
+        if !root.app.has-icon: Text { text: root.app.letter; color: white; font-size: 52px; font-weight: 600; }
+    }
+    Text {
+        y: 124px; x: 8px; width: parent.width - 16px;
+        text: root.app.name; color: Theme.text; font-size: 20px;
+        horizontal-alignment: center; overflow: elide;
+    }
+    touch := TouchArea { clicked => { root.tapped(); } }
+}
+
+export component HomeWindow inherits Window {
+    title: "StarArch";
+    preferred-width: 720px;
+    preferred-height: 1416px;
+    background: #0b0a1f;
+    in property <int> background-index;
+    in property <image> picture;
+    in property <string> time: "--:--";
+    in property <string> date-label;
+    in property <int> battery: -1;
+    in property <int> signal;
+    in property <[AppItem]> apps;
+    callback launch(int);
+
+    Backdrop { index: root.background-index; picture: root.picture; }
+    StatusBar { y: 0; time: root.time; battery: root.battery; signal: root.signal; }
+    Rectangle {
+        y: 64px;
+        height: root.height - 64px;
+        Text { y: 48px; width: parent.width; horizontal-alignment: center; text: root.time; color: Theme.text; font-size: 132px; font-weight: 300; }
+        Text { y: 212px; width: parent.width; horizontal-alignment: center; text: root.date-label; color: Theme.dim; font-size: 28px; }
+        Flickable {
+            y: 300px;
+            height: parent.height - 300px;
+            viewport-width: self.width;
+            viewport-height: ceil(root.apps.length / 4) * 184px;
+            for app[i] in root.apps: Tile {
+                x: 16px + mod(i, 4) * (root.width - 32px) / 4;
+                y: floor(i / 4) * 184px;
+                width: (root.width - 32px) / 4;
+                app: app;
+                index: i;
+                tapped => { root.launch(i); }
+            }
+        }
+    }
+}

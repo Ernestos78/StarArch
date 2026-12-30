@@ -1,0 +1,28 @@
+name: stararch-shell
+on:
+  workflow_dispatch:
+  push:
+    paths: ['stararch-shell/**', '.github/workflows/shell.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    defaults:
+      run:
+        working-directory: stararch-shell
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libxkbcommon-dev pkg-config
+      - run: rustup default stable && rustup update stable
+      - run: cargo test --release
+      - run: cargo build --release
+      - name: Package
+        run: |
+          mkdir dist
+          cp target/release/stararch-{shell,files,settings,bar} data/* dist/
+          tar -C dist -czf stararch-shell-aarch64.tar.gz .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: stararch-shell-aarch64
+          path: stararch-shell/stararch-shell-aarch64.tar.gz

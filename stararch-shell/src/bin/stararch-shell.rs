@@ -1,40 +1,32 @@
 // SPDX-License-Identifier: GPL-2.0-only
+//! StarArch home screen: status bar, clock and the installed apps.
 
-//! StarArch shell: home screen with installed apps, and settings.
-
-mod apps;
-mod browser;
-mod files;
-mod system;
-
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
 use chrono::{DateTime, Datelike, Local};
 use slint::{ModelRc, VecModel};
+use stararch_shell::{apply_background, apps, background, system};
 
 slint::slint! {
-    export { MainWindow, AppItem, FileItem } from "ui/main.slint";
+    export { HomeWindow, AppItem } from "../../ui/home.slint";
 }
 
 fn main() -> Result<(), slint::PlatformError> {
-    let ui = MainWindow::new()?;
+    let ui = HomeWindow::new()?;
+    // Needs the backend that new() selects; applied when the window is shown.
+    slint::set_xdg_app_id("stararch-shell")?;
 
     let installed = Rc::new(apps::installed());
     let items: Vec<AppItem> = installed
         .iter()
         .map(|a| {
             let icon = apps::icon_path(&a.icon).and_then(|p| slint::Image::load_from_path(&p).ok());
+            let first = a.name.chars().take(1).flat_map(char::to_uppercase);
             AppItem {
                 name: a.name.as_str().into(),
-                letter: a
-                    .name
-                    .chars()
-                    .take(1)
-                    .flat_map(char::to_uppercase)
-                    .collect::<String>()
-                    .into(),
+                letter: first.collect::<String>().into(),
                 has_icon: icon.is_some(),
                 icon: icon.unwrap_or_default(),
             }
@@ -47,59 +39,38 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
-    let weak = ui.as_weak();
-    ui.on_set_brightness(move |percent| {
-        system::set_brightness(percent);
-        if let Some(ui) = weak.upgrade() {
-            ui.set_brightness(percent);
-        }
-    });
-    let weak = ui.as_weak();
-    ui.on_toggle_wifi(move || {
-        if let Some(ui) = weak.upgrade() {
-            let on = !ui.get_wifi_on();
-            system::set_wifi(on);
-            ui.set_wifi_on(on);
-        }
-    });
-
-    browser::connect(&ui);
-
     let ticks = Cell::new(0u32);
-    refresh(&ui, true);
+    let shown = RefCell::new(String::new());
+    let refresh = move |ui: &HomeWindow| {
+        let now = Local::now();
+        ui.set_time(now.format("%H:%M").to_string().into());
+        ui.set_date_label(date_ro(&now).into());
+        ui.set_battery(system::battery().map_or(-1, |(level, _)| level));
+        let choice = background::saved();
+        if *shown.borrow() != choice {
+            apply_background!(ui, &choice);
+            *shown.borrow_mut() = choice;
+        }
+        // nmcli is a process start, so ask for Wi-Fi less often than the clock.
+        if ticks.get().is_multiple_of(10) {
+            ui.set_signal(system::wifi().signal);
+        }
+        ticks.set(ticks.get().wrapping_add(1));
+    };
+    refresh(&ui);
     let weak = ui.as_weak();
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_secs(1),
         move || {
-            ticks.set(ticks.get().wrapping_add(1));
             if let Some(ui) = weak.upgrade() {
-                // nmcli is a process start, so ask for Wi-Fi less often than the clock.
-                refresh(&ui, ticks.get().is_multiple_of(10));
+                refresh(&ui);
             }
         },
     );
 
     ui.run()
-}
-
-fn refresh(ui: &MainWindow, with_wifi: bool) {
-    let now = Local::now();
-    ui.set_time(now.format("%H:%M").to_string().into());
-    ui.set_date_label(date_ro(&now).into());
-    let (level, state) = system::battery().unwrap_or((-1, "Necunoscut"));
-    ui.set_battery(level);
-    ui.set_battery_state(state.into());
-    if let Some(b) = system::brightness() {
-        ui.set_brightness(b);
-    }
-    if with_wifi {
-        let wifi = system::wifi();
-        ui.set_wifi_on(wifi.on);
-        ui.set_network(wifi.network.into());
-        ui.set_signal(wifi.signal);
-    }
 }
 
 /// "Miercuri, 30 decembrie"

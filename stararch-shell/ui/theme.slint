@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Design tokens and shared components.
+
+export global Theme {
+    out property <color> text: #f5f6ff;
+    out property <color> dim: #a9adda;
+    out property <color> accent: #8ea0ff;
+    out property <color> card: #ffffff14;
+    out property <color> line: #ffffff1f;
+}
+
+export component Card inherits Rectangle {
+    background: Theme.card;
+    border-radius: 28px;
+    border-width: 1px;
+    border-color: Theme.line;
+}
+
+export component Button inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback tapped;
+    height: 72px;
+    border-radius: 20px;
+    background: primary ? Theme.accent.with-alpha(0.45) : Theme.card;
+    opacity: !enabled ? 0.35 : ta.pressed ? 0.6 : 1;
+    Text { text: root.label; color: Theme.text; font-size: 23px; font-weight: 600; }
+    ta := TouchArea { enabled: root.enabled; clicked => { root.tapped(); } }
+}
+
+export global Backgrounds {
+    out property <[color]> top: [#07061a, #04141a, #1a0716, #000000];
+    out property <[color]> mid: [#1b1754, #0d3b46, #4a1542, #000000];
+    out property <[color]> bottom: [#4a3f9e, #1f8a7a, #c0517a, #101014];
+}
+
+export component Backdrop inherits Rectangle {
+    // 0..3 gradient preset, -1 picture.
+    in property <int> index;
+    in property <image> picture;
+    property <int> preset: clamp(index, 0, 3);
+    background: @linear-gradient(170deg, Backgrounds.top[preset] 0%, Backgrounds.mid[preset] 55%, Backgrounds.bottom[preset] 100%);
+    if root.index < 0: Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
+    // Keeps text readable on bright pictures.
+    if root.index < 0: Rectangle { background: #00000066; }
+}

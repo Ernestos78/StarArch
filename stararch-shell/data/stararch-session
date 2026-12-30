@@ -1,0 +1,13 @@
+#!/bin/sh
+# Runs inside phoc: keyboard, bottom bar, home screen.
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP 2>/dev/null
+command -v squeekboard >/dev/null && squeekboard &
+(while :; do stararch-bar; sleep 2; done) &
+fails=0
+while [ "$fails" -lt 3 ]; do
+	stararch-shell && break
+	fails=$((fails + 1))
+	sleep 1
+done
+# Ending phoc hands control back to stararch-start.
+kill "$PPID"

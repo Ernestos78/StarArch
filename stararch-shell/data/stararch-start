@@ -1,0 +1,11 @@
+#!/bin/sh
+# Started by greetd. Falls back to Phosh if the StarArch session fails early.
+export XDG_CURRENT_DESKTOP=StarArch XDG_SESSION_TYPE=wayland
+start=$(date +%s)
+phoc -E /usr/local/bin/stararch-session
+status=$?
+if [ $(($(date +%s) - start)) -lt 60 ]; then
+	echo "stararch: session ended early (status $status), starting Phosh" >&2
+	unset XDG_CURRENT_DESKTOP
+	exec phosh-session
+fi

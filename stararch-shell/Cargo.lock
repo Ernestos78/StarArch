@@ -3763,6 +3763,9 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "slint",
+ "smithay-client-toolkit 0.20.0",
+ "wayland-client",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

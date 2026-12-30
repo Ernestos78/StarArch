@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-2.0-only
+import { Theme, Card, Button, Backgrounds, Backdrop } from "theme.slint";
+
+component SettingsView inherits Rectangle {
+    in property <int> background-index;
+    callback pick-background(int);
+    in property <int> battery;
+    in property <string> battery-state;
+    in property <int> brightness;
+    in property <bool> wifi-on;
+    in property <string> network;
+    callback set-brightness(int);
+    callback toggle-wifi;
+
+    VerticalLayout {
+        padding: 32px;
+        spacing: 20px;
+        alignment: start;
+        Text { text: "Setări"; color: Theme.text; font-size: 48px; font-weight: 700; }
+        Card {
+            height: 150px;
+            Text { x: 28px; y: 24px; text: "Luminozitate"; color: Theme.text; font-size: 26px; }
+            Text { x: parent.width - self.width - 28px; y: 24px; text: root.brightness + "%"; color: Theme.dim; font-size: 24px; }
+            track := Rectangle {
+                x: 28px; y: 88px; width: parent.width - 56px; height: 36px;
+                border-radius: 18px; background: Theme.line;
+                Rectangle {
+                    x: 0; width: max(36px, parent.width * root.brightness / 100);
+                    border-radius: 18px; background: Theme.accent;
+                }
+                drag := TouchArea {
+                    // Never below 5 %, so the screen cannot go black.
+                    function pick() {
+                        root.set-brightness(clamp(round(self.mouse-x / self.width * 100), 5, 100));
+                    }
+                    clicked => { self.pick(); }
+                    moved => { if self.pressed { self.pick(); } }
+                }
+            }
+        }
+        Card {
+            height: 120px;
+            Text { x: 28px; y: 24px; text: "Wi-Fi"; color: Theme.text; font-size: 26px; }
+            Text { x: 28px; y: 66px; text: root.wifi-on ? (root.network == "" ? "Neconectat" : root.network) : "Oprit"; color: Theme.dim; font-size: 22px; }
+            Rectangle {
+                x: parent.width - self.width - 28px; y: 36px; width: 92px; height: 48px;
+                border-radius: 24px; background: root.wifi-on ? Theme.accent : Theme.line;
+                Rectangle { x: root.wifi-on ? 48px : 4px; y: 4px; width: 40px; height: 40px; border-radius: 20px; background: white; }
+                TouchArea { clicked => { root.toggle-wifi(); } }
+            }
+        }
+        Card {
+            height: 120px;
+            Text { x: 28px; y: 24px; text: "Baterie"; color: Theme.text; font-size: 26px; }
+            Text { x: 28px; y: 66px; text: root.battery-state; color: Theme.dim; font-size: 22px; }
+            Text { x: parent.width - self.width - 28px; y: 36px; text: root.battery < 0 ? "--" : root.battery + "%"; color: Theme.text; font-size: 40px; font-weight: 700; }
+        }
+        Card {
+            height: 190px;
+            Text { x: 28px; y: 24px; text: "Fundal"; color: Theme.text; font-size: 26px; }
+            Text { x: parent.width - self.width - 28px; y: 28px; text: "Poza: Fișiere → ⋮ → Fundal"; color: Theme.dim; font-size: 19px; }
+            for c[i] in Backgrounds.mid: Rectangle {
+                x: 28px + i * 108px; y: 76px; width: 90px; height: 90px; border-radius: 26px;
+                background: @linear-gradient(160deg, Backgrounds.top[i] 0%, c 55%, Backgrounds.bottom[i] 100%);
+                border-width: root.background-index == i ? 4px : 1px;
+                border-color: root.background-index == i ? white : Theme.line;
+                TouchArea { clicked => { root.pick-background(i); } }
+            }
+        }
+        Card {
+            height: 120px;
+            Text { x: 28px; y: 24px; text: "Despre"; color: Theme.text; font-size: 26px; }
+            Text { x: 28px; y: 66px; text: "StarArch pentru Galaxy S9+ (SM-G965F)"; color: Theme.dim; font-size: 22px; }
+        }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    title: "Setări";
+    preferred-width: 720px;
+    preferred-height: 1416px;
+    background: #0b0a1f;
+    in property <int> background-index;
+    in property <image> picture;
+    in property <int> battery: -1;
+    in property <string> battery-state: "Necunoscut";
+    in property <int> brightness: 50;
+    in property <bool> wifi-on;
+    in property <string> network;
+    callback set-brightness(int);
+    callback toggle-wifi;
+    callback pick-background(int);
+
+    Backdrop { index: root.background-index; picture: root.picture; }
+    SettingsView {
+        battery: root.battery;
+        battery-state: root.battery-state;
+        brightness: root.brightness;
+        wifi-on: root.wifi-on;
+        network: root.network;
+        background-index: root.background-index;
+        pick-background(i) => { root.pick-background(i); }
+        set-brightness(v) => { root.set-brightness(v); }
+        toggle-wifi => { root.toggle-wifi(); }
+    }
+}

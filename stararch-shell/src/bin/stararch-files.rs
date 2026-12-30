@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-only
-//! Connects the file manager and the background choice to the UI.
+//! StarArch file manager.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ModelRc, VecModel};
+use stararch_shell::{apply_background, background, files, home};
 
-use crate::{files, FileItem, MainWindow};
+slint::slint! {
+    export { FilesWindow, FileItem } from "../../ui/files.slint";
+}
 
 struct State {
     dir: PathBuf,
@@ -15,15 +18,7 @@ struct State {
     clipboard: Option<(PathBuf, bool)>,
 }
 
-fn home() -> PathBuf {
-    std::env::var_os("HOME").map_or_else(|| "/".into(), PathBuf::from)
-}
-
-fn config() -> PathBuf {
-    home().join(".config/stararch-shell.background")
-}
-
-fn show(ui: &MainWindow, state: &mut State, message: &str) {
+fn show(ui: &FilesWindow, state: &mut State, message: &str) {
     let (entries, error) = match files::list(&state.dir) {
         Ok(e) => (e, ""),
         Err(_) => (Vec::new(), "Nu pot deschide dosarul"),
@@ -49,33 +44,16 @@ fn show(ui: &MainWindow, state: &mut State, message: &str) {
     ui.set_message(if message.is_empty() { error } else { message }.into());
 }
 
-/// `value` is a preset number or the path of a picture.
-fn apply_background(ui: &MainWindow, value: &str) -> bool {
-    if let Ok(index) = value.parse::<i32>() {
-        ui.set_background_index(index.clamp(0, 3));
-    } else if let Ok(picture) = slint::Image::load_from_path(value.as_ref()) {
-        ui.set_picture(picture);
-        ui.set_background_index(-1);
-    } else {
-        return false;
-    }
-    true
+fn main() -> Result<(), slint::PlatformError> {
+    let ui = FilesWindow::new()?;
+    // Needs the backend that new() selects; applied when the window is shown.
+    slint::set_xdg_app_id("stararch-files")?;
+    apply_background!(ui, &background::saved());
+    connect(&ui);
+    ui.run()
 }
 
-fn save_background(value: &str) {
-    let path = config();
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Err(e) = std::fs::write(path, value) {
-        eprintln!("cannot save background: {e}");
-    }
-}
-
-pub fn connect(ui: &MainWindow) {
-    if let Ok(saved) = std::fs::read_to_string(config()) {
-        apply_background(ui, saved.trim());
-    }
+fn connect(ui: &FilesWindow) {
     let state = Rc::new(RefCell::new(State {
         dir: home(),
         entries: Vec::new(),
@@ -151,18 +129,12 @@ pub fn connect(ui: &MainWindow) {
     on!(on_wallpaper, |ui, s, i| {
         let Some(entry) = at(s, i) else { return };
         let path = entry.path.to_string_lossy().into_owned();
-        if apply_background(&ui, &path) {
-            save_background(&path);
+        if background::load(&path).is_some() {
+            background::save(&path);
+            apply_background!(ui, &path);
             show(&ui, s, "Fundal schimbat");
         } else {
             show(&ui, s, "Nu pot citi imaginea");
-        }
-    });
-    let weak = ui.as_weak();
-    ui.on_pick_background(move |i| {
-        if let Some(ui) = weak.upgrade() {
-            apply_background(&ui, &i.to_string());
-            save_background(&i.to_string());
         }
     });
 }
