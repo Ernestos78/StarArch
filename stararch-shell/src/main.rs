@@ -3,6 +3,8 @@
 //! StarArch shell: home screen with installed apps, and settings.
 
 mod apps;
+mod browser;
+mod files;
 mod system;
 
 use std::cell::Cell;
@@ -13,7 +15,7 @@ use chrono::{DateTime, Datelike, Local};
 use slint::{ModelRc, VecModel};
 
 slint::slint! {
-    export { MainWindow, AppItem } from "ui/main.slint";
+    export { MainWindow, AppItem, FileItem } from "ui/main.slint";
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -60,6 +62,8 @@ fn main() -> Result<(), slint::PlatformError> {
             ui.set_wifi_on(on);
         }
     });
+
+    browser::connect(&ui);
 
     let ticks = Cell::new(0u32);
     refresh(&ui, true);

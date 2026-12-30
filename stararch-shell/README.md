@@ -28,6 +28,25 @@ Gradient home screen with a large clock, app icons (letter tile as fallback) and
 Settings: brightness (through logind), Wi-Fi on/off (`nmcli`), battery and about.
 `ui/main.slint` replaces the screens from steps 1 and 2. Not tested on the phone.
 
+## Step 4: file manager and backgrounds
+
+Files: open folders and files (`xdg-open`), copy, move, delete with confirmation. It never overwrites
+and does not follow symlinks. Large copies block the screen until they finish.
+Background: four gradient presets in Settings, or any PNG/JPEG/SVG via Files → ⋮ → Fundal.
+The choice is saved in `~/.config/stararch-shell.background`.
+
+## Design tokens
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `text` | `#f5f6ff` | main text |
+| `dim` | `#a9adda` | secondary text |
+| `accent` | `#8ea0ff` | selection, sliders, switches |
+| `card` | white 8 % | surfaces |
+| `line` | white 12 % | borders, tracks |
+
+Defined in `Theme` in `ui/main.slint`; use them instead of new colors.
+
 ## Files
 
 | File | Role |
@@ -36,6 +55,8 @@ Settings: brightness (through logind), Wi-Fi on/off (`nmcli`), battery and about
 | `src/main.rs` | Wiring and refresh |
 | `src/apps.rs` | `.desktop` files, icons, launching |
 | `src/system.rs` | Battery, brightness, Wi-Fi |
+| `src/files.rs` | File operations |
+| `src/browser.rs` | File manager and background wiring |
 
 ## Run
 
