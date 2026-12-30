@@ -224,3 +224,30 @@ echo "Charger type: $(cat /sys/bus/i2c/drivers/s9p-max77705-muic/*/charger_type 
 for b in /sys/class/power_supply/*; do
     echo "-- $b"; grep -E 'STATUS|CAPACITY=|TEMP=|CURRENT|VOLTAGE_NOW' "$b/uevent" 2>/dev/null || true
 done
+
+echo
+echo "=== StarArch Shell (read-only checks, nothing is changed) ==="
+ok() { if sh -c "$2" >/dev/null 2>&1; then echo "OK    $1"; else echo "FAIL  $1"; fi; }
+if [ ! -x /usr/local/bin/stararch-shell ]; then
+    echo "not installed"
+else
+    for p in shell files settings recents bar; do
+        ok "program stararch-$p starts (libraries found)" \
+            "test -x /usr/local/bin/stararch-$p && ! ldd /usr/local/bin/stararch-$p | grep -q 'not found'"
+    done
+    for c in phoc phosh-session squeekboard nmcli busctl xdg-open; do
+        ok "command $c" "command -v $c"
+    done
+    ok "selected at boot (else Phosh)" "grep -q stararch-start /etc/greetd/config.toml"
+    ok "phoc running"                  "pgrep -x phoc"
+    ok "home screen running"           "pgrep -f '^(/usr/local/bin/)?stararch-shell$'"
+    ok "bottom bar running"            "pgrep -f '^(/usr/local/bin/)?stararch-bar$'"
+    ok "keyboard running"              "pgrep -x squeekboard"
+    ok "Wi-Fi managed by NetworkManager" "nmcli -t -f TYPE device | grep -qx wifi"
+    ok "brightness can be read"        "cat /sys/class/backlight/*/brightness"
+    ok "touchscreen detected"          "grep -qiE 'touch|s6sy761' /proc/bus/input/devices"
+    echo "--- session log, last lines (check for personal data before sharing)"
+    journalctl -b --no-pager -q 2>/dev/null | grep -iE 'stararch|phoc\[|slint|panicked' | tail -n 30
+    echo "--- try by hand: home/close/long-press on the bar, keyboard button, Wi-Fi password,"
+    echo "    new folder, rename, brightness slider, background picture."
+fi

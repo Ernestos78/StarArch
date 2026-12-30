@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 for f in stararch-shell stararch-files stararch-settings stararch-bar stararch-recents stararch-start stararch-session stararch-ui; do
 	install -Dm755 "$f" "/usr/local/bin/$f"
 done
+install -Dm755 stararch-doctor /usr/local/sbin/stararch-doctor
 for f in *.desktop; do
 	install -Dm644 "$f" "/usr/local/share/applications/$f"
 done
