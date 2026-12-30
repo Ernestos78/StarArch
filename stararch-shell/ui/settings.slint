@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
+import { LineEdit } from "std-widgets.slint";
 import { Theme, Card, Button, Backgrounds, Backdrop } from "theme.slint";
 
 component SettingsView inherits Rectangle {
@@ -11,6 +12,7 @@ component SettingsView inherits Rectangle {
     in property <string> network;
     callback set-brightness(int);
     callback toggle-wifi;
+    callback open-networks;
 
     VerticalLayout {
         padding: 32px;
@@ -40,7 +42,8 @@ component SettingsView inherits Rectangle {
         }
         Card {
             height: 120px;
-            Text { x: 28px; y: 24px; text: "Wi-Fi"; color: Theme.text; font-size: 26px; }
+            TouchArea { width: parent.width - 150px; x: 0; clicked => { root.open-networks(); } }
+            Text { x: 28px; y: 24px; text: "Wi-Fi  ›"; color: Theme.text; font-size: 26px; }
             Text { x: 28px; y: 66px; text: root.wifi-on ? (root.network == "" ? "Neconectat" : root.network) : "Oprit"; color: Theme.dim; font-size: 22px; }
             Rectangle {
                 x: parent.width - self.width - 28px; y: 36px; width: 92px; height: 48px;
@@ -90,6 +93,12 @@ export component SettingsWindow inherits Window {
     callback set-brightness(int);
     callback toggle-wifi;
     callback pick-background(int);
+    callback scan;
+    callback connect(string, string);
+    in property <[string]> networks;
+    in property <string> wifi-message;
+    property <bool> listing;
+    property <string> chosen;
 
     Backdrop { index: root.background-index; picture: root.picture; }
     SettingsView {
@@ -102,5 +111,37 @@ export component SettingsWindow inherits Window {
         pick-background(i) => { root.pick-background(i); }
         set-brightness(v) => { root.set-brightness(v); }
         toggle-wifi => { root.toggle-wifi(); }
+        open-networks => { root.listing = true; root.chosen = ""; root.scan(); }
+    }
+
+    if root.listing: Rectangle {
+        background: #0b0a1f;
+        TouchArea { }
+        Text { x: 32px; y: 32px; text: "Rețele Wi-Fi"; color: Theme.text; font-size: 44px; font-weight: 700; }
+        Text { x: 32px; y: 100px; text: root.wifi-message; color: Theme.dim; font-size: 22px; }
+        Button { x: parent.width - 184px; y: 36px; width: 160px; label: "Închide"; tapped => { root.listing = false; } }
+        if root.chosen == "": Flickable {
+            y: 150px; height: parent.height - 150px;
+            viewport-height: root.networks.length * 100px;
+            for name[i] in root.networks: Card {
+                x: 24px; y: i * 100px; width: root.width - 48px; height: 90px;
+                Text { x: 28px; width: parent.width - 56px; text: name; color: Theme.text; font-size: 28px; overflow: elide; vertical-alignment: center; }
+                TouchArea { clicked => { root.chosen = name; } }
+            }
+        }
+        // At the top, so the on-screen keyboard does not cover it.
+        if root.chosen != "": Card {
+            x: 24px; y: 150px; width: parent.width - 48px; height: 270px;
+            VerticalLayout {
+                padding: 20px; spacing: 16px;
+                Text { text: root.chosen; color: Theme.text; font-size: 28px; overflow: elide; }
+                password := LineEdit { height: 64px; font-size: 26px; input-type: InputType.password; placeholder-text: "Parola (goală dacă e salvată)"; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Button { label: "Înapoi"; tapped => { root.chosen = ""; } }
+                    Button { label: "Conectează"; primary: true; tapped => { root.connect(root.chosen, password.text); root.chosen = ""; } }
+                }
+            }
+        }
     }
 }

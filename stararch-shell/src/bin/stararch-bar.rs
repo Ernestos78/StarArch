@@ -51,6 +51,9 @@ struct Bar {
     width: u32,
     windows: Vec<Window>,
     keyboard: bool,
+    /// Compositor time of the last press, in milliseconds.
+    pressed: u32,
+    touch_x: f64,
     pointer: Option<wl_pointer::WlPointer>,
     touch: Option<wl_touch::WlTouch>,
 }
@@ -91,8 +94,15 @@ impl Bar {
         }
     }
 
-    fn tap(&mut self, x: f64) {
+    fn tap(&mut self, x: f64, held: u32) {
         let third = f64::from(self.width) / 3.0;
+        // Holding the home handle opens the list of open apps.
+        if held >= 500 && x >= third && x < third * 2.0 {
+            if let Ok(mut child) = std::process::Command::new("stararch-recents").spawn() {
+                std::thread::spawn(move || child.wait());
+            }
+            return;
+        }
         if x < third {
             // The home screen itself is never closed.
             for w in self
@@ -153,6 +163,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         width: 720,
         windows: Vec::new(),
         keyboard: false,
+        pressed: 0,
+        touch_x: 0.0,
         pointer: None,
         touch: None,
     };
@@ -225,8 +237,12 @@ impl PointerHandler for Bar {
         events: &[PointerEvent],
     ) {
         for event in events {
-            if let PointerEventKind::Release { .. } = event.kind {
-                self.tap(event.position.0);
+            match event.kind {
+                PointerEventKind::Press { time, .. } => self.pressed = time,
+                PointerEventKind::Release { time, .. } => {
+                    self.tap(event.position.0, time.saturating_sub(self.pressed));
+                }
+                _ => {}
             }
         }
     }
@@ -239,12 +255,13 @@ impl TouchHandler for Bar {
         _: &QueueHandle<Self>,
         _: &wl_touch::WlTouch,
         _: u32,
-        _: u32,
+        time: u32,
         _: wl_surface::WlSurface,
         _: i32,
         position: (f64, f64),
     ) {
-        self.tap(position.0);
+        self.pressed = time;
+        self.touch_x = position.0;
     }
     fn up(
         &mut self,
@@ -252,9 +269,10 @@ impl TouchHandler for Bar {
         _: &QueueHandle<Self>,
         _: &wl_touch::WlTouch,
         _: u32,
-        _: u32,
+        time: u32,
         _: i32,
     ) {
+        self.tap(self.touch_x, time.saturating_sub(self.pressed));
     }
     fn motion(
         &mut self,

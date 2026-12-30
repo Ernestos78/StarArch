@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
+import { LineEdit } from "std-widgets.slint";
 import { Theme, Card, Button, Backgrounds, Backdrop } from "theme.slint";
 
 export struct FileItem { name: string, detail: string, is-dir: bool, is-image: bool }
@@ -10,6 +11,10 @@ component FilesView inherits Rectangle {
     in property <bool> can-paste;
     in-out property <int> selected: -1;
     property <bool> confirm;
+    // -2 closed, -1 new folder, otherwise the row being renamed.
+    property <int> naming: -2;
+    callback create(string);
+    callback rename(int, string);
     callback open(int);
     callback up;
     callback copy(int, bool);
@@ -22,6 +27,7 @@ component FilesView inherits Rectangle {
     HorizontalLayout {
         y: 140px; height: 72px; padding-left: 24px; padding-right: 24px; spacing: 12px;
         Button { label: "Înapoi"; tapped => { root.selected = -1; root.up(); } }
+        Button { label: "Dosar nou"; tapped => { root.selected = -1; root.naming = -1; } }
         Button { label: "Lipește"; enabled: root.can-paste; tapped => { root.paste(); } }
     }
     Flickable {
@@ -62,12 +68,38 @@ component FilesView inherits Rectangle {
                 Button { label: "Copiază"; tapped => { root.copy(root.selected, false); root.selected = -1; } }
                 Button { label: "Mută"; tapped => { root.copy(root.selected, true); root.selected = -1; } }
                 Button { label: "Fundal"; enabled: root.files[root.selected].is-image; tapped => { root.wallpaper(root.selected); root.selected = -1; } }
+                Button { label: "Nume"; tapped => { root.naming = root.selected; root.selected = -1; } }
                 Button { label: "Șterge"; tapped => { root.confirm = true; } }
             }
             if root.confirm: HorizontalLayout {
                 spacing: 10px;
                 Button { label: "Renunță"; tapped => { root.confirm = false; } }
                 Button { label: "Șterge"; primary: true; tapped => { root.confirm = false; root.delete(root.selected); root.selected = -1; } }
+            }
+        }
+    }
+    // Name entry sits at the top, so the on-screen keyboard does not cover it.
+    if root.naming > -2: Card {
+        x: 24px; y: 140px; width: parent.width - 48px; height: 230px;
+        background: #1b1754;
+        VerticalLayout {
+            padding: 20px; spacing: 16px;
+            Text { text: root.naming < 0 ? "Dosar nou" : "Redenumește"; color: Theme.text; font-size: 24px; }
+            input := LineEdit {
+                height: 64px; font-size: 26px;
+                text: root.naming < 0 ? "" : root.files[root.naming].name;
+                init => { self.focus(); }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Button { label: "Renunță"; tapped => { root.naming = -2; } }
+                Button {
+                    label: "OK"; primary: true;
+                    tapped => {
+                        if root.naming < 0 { root.create(input.text); } else { root.rename(root.naming, input.text); }
+                        root.naming = -2;
+                    }
+                }
             }
         }
     }
@@ -90,6 +122,9 @@ export component FilesWindow inherits Window {
     callback paste;
     callback delete-file(int);
     callback wallpaper(int);
+    callback create-folder(string);
+    callback refresh-list;
+    callback rename-file(int, string);
 
     Backdrop { index: root.background-index; picture: root.picture; }
     FilesView {
@@ -103,5 +138,7 @@ export component FilesWindow inherits Window {
         paste => { root.paste(); }
         delete(i) => { root.delete-file(i); }
         wallpaper(i) => { root.wallpaper(i); }
+        create(name) => { root.create-folder(name); }
+        rename(i, name) => { root.rename-file(i, name); }
     }
 }

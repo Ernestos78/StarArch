@@ -122,8 +122,51 @@ pub fn set_wifi(on: bool) {
     run(Command::new("nmcli").args(["radio", "wifi", if on { "on" } else { "off" }]));
 }
 
+/// Visible network names, strongest first, each once.
+pub fn networks() -> Vec<String> {
+    names(&nmcli(&["-t", "-f", "SSID", "dev", "wifi", "list"]))
+}
+
+fn names(list: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in list.lines().map(|l| l.replace("\\:", ":")) {
+        if !name.is_empty() && !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+/// Connect, giving the password on stdin so it never appears in the process list.
+/// An empty password reuses a saved connection or joins an open network.
+pub fn connect(ssid: &str, password: &str) -> bool {
+    use std::io::Write;
+    let mut cmd = Command::new("nmcli");
+    cmd.args(["--wait", "20"]);
+    if !password.is_empty() {
+        cmd.arg("--ask");
+    }
+    let Ok(mut child) = cmd
+        .args(["device", "wifi", "connect", ssid])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = writeln!(stdin, "{password}");
+    }
+    child.wait().is_ok_and(|s| s.success())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn lists_each_network_once() {
+        assert_eq!(super::names("A\nHome\\:5G\n\nA\n"), ["A", "Home:5G"]);
+    }
+
     #[test]
     fn finds_the_connected_network() {
         let list = "no:40:Other\nyes:72:Home\\:5G\n";

@@ -50,6 +50,53 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let weak = ui.as_weak();
+    ui.on_scan(move || {
+        let weak = weak.clone();
+        if let Some(ui) = weak.upgrade() {
+            ui.set_wifi_message("Se caută…".into());
+        }
+        std::thread::spawn(move || {
+            let found = system::networks();
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                ui.set_wifi_message(
+                    if found.is_empty() {
+                        "Nicio rețea găsită"
+                    } else {
+                        ""
+                    }
+                    .into(),
+                );
+                let items: Vec<slint::SharedString> =
+                    found.iter().map(|n| n.as_str().into()).collect();
+                ui.set_networks(slint::ModelRc::new(slint::VecModel::from(items)));
+            });
+        });
+    });
+    let weak = ui.as_weak();
+    ui.on_connect(
+        move |ssid: slint::SharedString, password: slint::SharedString| {
+            let weak = weak.clone();
+            if let Some(ui) = weak.upgrade() {
+                ui.set_wifi_message("Se conectează…".into());
+            }
+            std::thread::spawn(move || {
+                let ok = system::connect(&ssid, &password);
+                let _ = weak.upgrade_in_event_loop(move |ui| {
+                    ui.set_wifi_message(
+                        if ok {
+                            "Conectat"
+                        } else {
+                            "Nu m-am putut conecta"
+                        }
+                        .into(),
+                    );
+                    refresh(&ui);
+                });
+            });
+        },
+    );
+
     refresh(&ui);
     let weak = ui.as_weak();
     let timer = slint::Timer::default();

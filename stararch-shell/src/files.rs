@@ -47,6 +47,27 @@ pub fn is_image(path: &Path) -> bool {
         .is_some_and(|x| ["png", "jpg", "jpeg", "svg"].contains(&x.to_lowercase().as_str()))
 }
 
+/// A plain file name: no path separators, not `.` or `..`.
+fn valid_name(name: &str) -> io::Result<&str> {
+    let name = name.trim();
+    if name.is_empty() || name == "." || name == ".." || name.contains('/') {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput));
+    }
+    Ok(name)
+}
+
+pub fn new_folder(dir: &Path, name: &str) -> io::Result<()> {
+    fs::create_dir(dir.join(valid_name(name)?))
+}
+
+pub fn rename(path: &Path, name: &str) -> io::Result<()> {
+    let to = path.with_file_name(valid_name(name)?);
+    if fs::symlink_metadata(&to).is_ok() {
+        return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+    }
+    fs::rename(path, to)
+}
+
 pub fn delete(path: &Path) -> io::Result<()> {
     if fs::symlink_metadata(path)?.is_dir() {
         fs::remove_dir_all(path)
@@ -122,6 +143,11 @@ mod tests {
         std::os::unix::fs::symlink(root.join("a"), root.join("link")).unwrap();
         delete(&root.join("link")).unwrap();
         assert!(root.join("a/sub/f").exists(), "link target kept");
+        new_folder(&root, "nou").unwrap();
+        assert!(new_folder(&root, "../x").is_err());
+        assert!(rename(&root.join("nou"), "b").is_err(), "no overwrite");
+        rename(&root.join("nou"), "alt").unwrap();
+        assert!(root.join("alt").is_dir());
         fs::remove_dir_all(root).unwrap();
     }
 }

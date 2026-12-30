@@ -5,6 +5,7 @@ pub mod apps;
 pub mod background;
 pub mod files;
 pub mod system;
+pub mod toplevels;
 
 pub fn home() -> std::path::PathBuf {
     std::env::var_os("HOME").map_or_else(|| "/".into(), std::path::PathBuf::from)

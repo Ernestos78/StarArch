@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use slint::{ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 use stararch_shell::{apply_background, background, files, home};
 
 slint::slint! {
@@ -72,6 +72,10 @@ fn connect(ui: &FilesWindow) {
             });
         }};
     }
+    on!(on_refresh_list, |ui, s| {
+        let message = ui.get_message();
+        show(&ui, s, &message);
+    });
     let at = |s: &State, i: i32| s.entries.get(i as usize).cloned();
 
     on!(on_open_file, |ui, s, i| {
@@ -100,22 +104,52 @@ fn connect(ui: &FilesWindow) {
         s.clipboard = at(s, i).map(|e| (e.path, cut));
         show(&ui, s, "Mergi în dosarul dorit și apasă Lipește");
     });
+    on!(on_create_folder, |ui, s, name| {
+        let ok = files::new_folder(&s.dir, &name).is_ok();
+        show(
+            &ui,
+            s,
+            if ok {
+                "Dosar creat"
+            } else {
+                "Nu am putut crea dosarul"
+            },
+        );
+    });
+    on!(on_rename_file, |ui, s, i, name| {
+        let Some(entry) = at(s, i) else { return };
+        let ok = files::rename(&entry.path, &name).is_ok();
+        show(
+            &ui,
+            s,
+            if ok {
+                "Redenumit"
+            } else {
+                "Nu am putut redenumi"
+            },
+        );
+    });
     on!(on_paste, |ui, s| {
-        let Some((from, cut)) = s.clipboard.clone() else {
+        let Some((from, cut)) = s.clipboard.take() else {
             return;
         };
-        // Runs on the UI thread: large copies freeze the screen until done.
-        let message = match files::paste(&from, &s.dir, cut) {
-            Ok(()) => {
-                s.clipboard = None;
-                "Gata"
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                "Există deja un fișier cu acest nume"
-            }
-            Err(_) => "Nu am putut lipi",
-        };
-        show(&ui, s, message);
+        let to = s.dir.clone();
+        show(&ui, s, "Se copiază…");
+        // Large copies run beside the UI; the list refreshes when the user moves.
+        let weak = ui.as_weak();
+        std::thread::spawn(move || {
+            let message = match files::paste(&from, &to, cut) {
+                Ok(()) => "Gata",
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    "Există deja un fișier cu acest nume"
+                }
+                Err(_) => "Nu am putut lipi",
+            };
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                ui.set_message(message.into());
+                ui.invoke_refresh_list();
+            });
+        });
     });
     on!(on_delete_file, |ui, s, i| {
         let Some(entry) = at(s, i) else { return };

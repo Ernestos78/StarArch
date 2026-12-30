@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-2.0-only
+import { Theme, Card, Button, Backdrop } from "theme.slint";
+
+export component RecentsWindow inherits Window {
+    title: "Aplicații deschise";
+    preferred-width: 720px;
+    preferred-height: 1416px;
+    background: #0b0a1f;
+    in property <int> background-index;
+    in property <image> picture;
+    in property <[string]> names;
+    callback open(int);
+    callback close-app(int);
+    Backdrop { index: root.background-index; picture: root.picture; }
+    Text { x: 32px; y: 32px; text: "Aplicații deschise"; color: Theme.text; font-size: 44px; font-weight: 700; }
+    if root.names.length == 0: Text { y: 200px; width: parent.width; horizontal-alignment: center; text: "Nimic deschis"; color: Theme.dim; font-size: 28px; }
+    Flickable {
+        y: 130px;
+        height: parent.height - 130px;
+        viewport-height: root.names.length * 140px;
+        for name[i] in root.names: Card {
+            x: 24px; y: i * 140px; width: root.width - 48px; height: 124px;
+            Text { x: 28px; width: parent.width - 220px; text: name; color: Theme.text; font-size: 30px; overflow: elide; vertical-alignment: center; }
+            TouchArea { clicked => { root.open(i); } }
+            Button { x: parent.width - 180px; y: 26px; width: 156px; label: "Închide"; tapped => { root.close-app(i); } }
+        }
+    }
+}

@@ -52,7 +52,10 @@ Defined in `Theme` in `ui/main.slint`; use them instead of new colors.
 Files and Settings are separate programs with `.desktop` entries. `stararch-bar` stays above every app:
 close the current app, go home, show or hide the keyboard (squeekboard).
 Tested in sway on a PC (home and close buttons). Not tested on the phone; the keyboard button is untested.
-Still missing: lock screen, notifications, list of recent apps.
+Holding the home handle opens the list of open apps (`stararch-recents`).
+Files can create and rename, and copies in the background. Settings lists Wi-Fi networks and connects
+(password on stdin, never on the command line).
+Still missing: lock screen, notifications, quick settings, status bar over apps, Bluetooth pairing, sound, microSD.
 
 ## Try it on the phone (no reflash)
 
