@@ -2,124 +2,6 @@
 // Always-on status bar for a 1440x2960 touch panel.
 // Flat fill only. No blur and no shadow, so the bar stays cheap at 60 fps.
 
-export component TopBar inherits Rectangle {
-    in property <string> time: "--:--";
-    in property <string> date: "";
-    // -1 means the sysfs battery node is missing (desktop preview).
-    in property <int> battery: -1;
-    in property <bool> wifi-on: false;
-    // 0..=4. Zero draws empty bars, not a missing icon.
-    in property <int> signal-bars: 0;
-    // 0..=100. Only tints the brightness glyph. The slider lands in step 4.
-    in property <int> brightness: 0;
-
-    height: 144px;
-    background: @linear-gradient(180deg, #1a2e26 0%, #0c1210 72%, #090d0c 100%);
-
-    // Glass rim. A hairline, not a blurred panel.
-    Rectangle {
-        y: 0px;
-        height: 2px;
-        width: parent.width;
-        background: #2f6a4a;
-    }
-
-    Rectangle {
-        y: parent.height - 3px;
-        height: 3px;
-        width: parent.width;
-        background: #39ff14;
-    }
-
-    HorizontalLayout {
-        padding-left: 28px;
-        padding-right: 28px;
-        spacing: 18px;
-
-        VerticalLayout {
-            alignment: center;
-            HorizontalLayout {
-                spacing: 12px;
-                alignment: center;
-                StarMark {
-                    width: 44px;
-                    height: 44px;
-                }
-                Text {
-                    text: "StarArch";
-                    color: #39ff14;
-                    font-size: 34px;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                }
-            }
-        }
-
-        Rectangle {
-            horizontal-stretch: 1;
-        }
-
-        VerticalLayout {
-            alignment: center;
-            BrightnessMark {
-                width: 40px;
-                height: 40px;
-                level: root.brightness;
-            }
-        }
-
-        VerticalLayout {
-            alignment: center;
-            SignalMark {
-                width: 44px;
-                height: 36px;
-                bars: root.signal-bars;
-            }
-        }
-
-        VerticalLayout {
-            alignment: center;
-            WifiMark {
-                width: 44px;
-                height: 36px;
-                on: root.wifi-on;
-            }
-        }
-
-        VerticalLayout {
-            alignment: center;
-            Text {
-                text: root.battery < 0 ? "--%" : "\{root.battery\}%";
-                color: #e8fff1;
-                font-size: 32px;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-        }
-
-        VerticalLayout {
-            alignment: center;
-            Text {
-                text: root.date;
-                color: #9ddec0;
-                font-size: 30px;
-                vertical-alignment: center;
-            }
-        }
-
-        VerticalLayout {
-            alignment: center;
-            Text {
-                text: root.time;
-                color: #f4fff8;
-                font-size: 48px;
-                font-weight: 700;
-                vertical-alignment: center;
-            }
-        }
-    }
-}
-
 component StarMark inherits Rectangle {
     Path {
         width: parent.width;
@@ -214,5 +96,119 @@ component WifiMark inherits Rectangle {
         background: ink;
         x: (parent.width - self.width) / 2;
         y: parent.height - 6px;
+    }
+}
+
+export component TopBar inherits Rectangle {
+    in property <string> time: "--:--";
+    in property <string> date: "";
+    // -1 means the sysfs battery node is missing (desktop preview).
+    in property <int> battery: -1;
+    in property <bool> wifi-on: false;
+    // 0..=4. Zero draws empty bars, not a missing icon.
+    in property <int> signal-bars: 0;
+    // 0..=100. Only tints the brightness glyph. The slider lands in step 4.
+    in property <int> brightness: 0;
+
+    height: 144px;
+    background: @linear-gradient(180deg, #1a2e26 0%, #0c1210 72%, #090d0c 100%);
+
+    // Glass rim. A hairline, not a blurred panel.
+    Rectangle {
+        y: 0px;
+        height: 2px;
+        width: parent.width;
+        background: #2f6a4a;
+    }
+
+    Rectangle {
+        y: parent.height - 3px;
+        height: 3px;
+        width: parent.width;
+        background: #39ff14;
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: center;
+                StarMark {
+                    width: 44px;
+                    height: 44px;
+                }
+                Text {
+                    text: "StarArch";
+                    color: #39ff14;
+                    font-size: 34px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            BrightnessMark {
+                width: 40px;
+                height: 40px;
+                level: root.brightness;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            SignalMark {
+                width: 44px;
+                height: 36px;
+                bars: root.signal-bars;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            WifiMark {
+                width: 44px;
+                height: 36px;
+                on: root.wifi-on;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.battery < 0 ? "--%" : root.battery + "%";
+                color: #e8fff1;
+                font-size: 32px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.time;
+                color: #f4fff8;
+                font-size: 40px;
+                font-weight: 700;
+                horizontal-alignment: right;
+            }
+            Text {
+                text: root.date;
+                color: #9ddec0;
+                font-size: 22px;
+                horizontal-alignment: right;
+            }
+        }
     }
 }

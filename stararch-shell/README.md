@@ -17,6 +17,11 @@ Always visible:
 
 Dark flat panel, neon-green hairline. No blur and no shadow, so the bar does not cost frames on the Mali-G72.
 
+## Step 2: home screen
+
+Grid of installed apps from `.desktop` files; tap to launch. Terminal apps are hidden for now.
+Icons are letter tiles. Battery is now read from whichever supply has type `Battery`.
+
 ## Files
 
 | File | Role |
@@ -24,6 +29,8 @@ Dark flat panel, neon-green hairline. No blur and no shadow, so the bar does not
 | `Cargo.toml` | Crate, Slint 1.19, release profile |
 | `src/main.rs` | Window, 1 Hz refresh |
 | `ui/topbar.slint` | The bar |
+| `ui/launcher.slint` | App grid |
+| `src/apps.rs` | `.desktop` parsing and launching |
 
 ## Run
 
