@@ -1,77 +1,44 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
-//! StarArch shell.
-//! Step 2: top bar and a home screen that launches installed apps.
+//! StarArch shell: home screen with installed apps, and settings.
 
 mod apps;
+mod system;
 
-use std::path::Path;
+use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use chrono::Local;
-use slint::{ModelRc, SharedString, VecModel};
+use chrono::{DateTime, Datelike, Local};
+use slint::{ModelRc, VecModel};
 
 slint::slint! {
-    import { TopBar } from "ui/topbar.slint";
-    import { Launcher } from "ui/launcher.slint";
-
-    export component MainWindow inherits Window {
-        title: "StarArch";
-        // Logical size: the 1440x2960 panel at scale 2. Phoc resizes a fullscreen window anyway.
-        preferred-width: 720px;
-        preferred-height: 1480px;
-        background: #050807;
-
-        in-out property <string> time: "--:--";
-        in-out property <string> date-label: "";
-        in-out property <int> battery: -1;
-        in-out property <bool> wifi-on: false;
-        in-out property <int> signal-bars: 0;
-        in-out property <int> brightness: 0;
-
-        in property <[string]> app-names;
-        in property <[string]> app-letters;
-        callback launch(int);
-
-        VerticalLayout {
-            TopBar {
-                time: root.time;
-                date: root.date-label;
-                battery: root.battery;
-                wifi-on: root.wifi-on;
-                signal-bars: root.signal-bars;
-                brightness: root.brightness;
-            }
-            Launcher {
-                vertical-stretch: 1;
-                names: root.app-names;
-                letters: root.app-letters;
-                launch(i) => { root.launch(i); }
-            }
-        }
-    }
-}
-
-fn model(items: impl Iterator<Item = String>) -> ModelRc<SharedString> {
-    ModelRc::new(VecModel::from(
-        items.map(SharedString::from).collect::<Vec<_>>(),
-    ))
+    export { MainWindow, AppItem } from "ui/main.slint";
 }
 
 fn main() -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
-    refresh(&ui);
 
     let installed = Rc::new(apps::installed());
-    ui.set_app_names(model(installed.iter().map(|a| a.name.clone())));
-    ui.set_app_letters(model(installed.iter().map(|a| {
-        a.name
-            .chars()
-            .take(1)
-            .flat_map(char::to_uppercase)
-            .collect()
-    })));
+    let items: Vec<AppItem> = installed
+        .iter()
+        .map(|a| {
+            let icon = apps::icon_path(&a.icon).and_then(|p| slint::Image::load_from_path(&p).ok());
+            AppItem {
+                name: a.name.as_str().into(),
+                letter: a
+                    .name
+                    .chars()
+                    .take(1)
+                    .flat_map(char::to_uppercase)
+                    .collect::<String>()
+                    .into(),
+                has_icon: icon.is_some(),
+                icon: icon.unwrap_or_default(),
+            }
+        })
+        .collect();
+    ui.set_apps(ModelRc::new(VecModel::from(items)));
     ui.on_launch(move |i| {
         if let Some(app) = installed.get(i as usize) {
             apps::launch(app);
@@ -79,14 +46,33 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     let weak = ui.as_weak();
+    ui.on_set_brightness(move |percent| {
+        system::set_brightness(percent);
+        if let Some(ui) = weak.upgrade() {
+            ui.set_brightness(percent);
+        }
+    });
+    let weak = ui.as_weak();
+    ui.on_toggle_wifi(move || {
+        if let Some(ui) = weak.upgrade() {
+            let on = !ui.get_wifi_on();
+            system::set_wifi(on);
+            ui.set_wifi_on(on);
+        }
+    });
+
+    let ticks = Cell::new(0u32);
+    refresh(&ui, true);
+    let weak = ui.as_weak();
     let timer = slint::Timer::default();
-    // One tick a second is enough for a clock and lets the GPU sleep between frames.
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_secs(1),
         move || {
+            ticks.set(ticks.get().wrapping_add(1));
             if let Some(ui) = weak.upgrade() {
-                refresh(&ui);
+                // nmcli is a process start, so ask for Wi-Fi less often than the clock.
+                refresh(&ui, ticks.get().is_multiple_of(10));
             }
         },
     );
@@ -94,51 +80,49 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.run()
 }
 
-/// Clock plus the two sysfs values the bar can show today.
-/// Wi-Fi and signal stay idle until step 4 wires NetworkManager.
-fn refresh(ui: &MainWindow) {
+fn refresh(ui: &MainWindow, with_wifi: bool) {
     let now = Local::now();
     ui.set_time(now.format("%H:%M").to_string().into());
-    ui.set_date_label(now.format("%a %d %b").to_string().into());
-    ui.set_battery(read_battery().unwrap_or(-1));
-    ui.set_brightness(read_brightness_percent().unwrap_or(0));
-    ui.set_wifi_on(false);
-    ui.set_signal_bars(0);
-}
-
-fn read_i32(path: impl AsRef<Path>) -> Option<i32> {
-    let text = std::fs::read_to_string(path).ok()?;
-    text.trim().parse().ok()
-}
-
-/// Capacity of the first supply whose type is "Battery"; its name varies by driver.
-fn read_battery() -> Option<i32> {
-    for entry in std::fs::read_dir("/sys/class/power_supply").ok()?.flatten() {
-        let base = entry.path();
-        if std::fs::read_to_string(base.join("type")).is_ok_and(|t| t.trim() == "Battery") {
-            if let Some(v) = read_i32(base.join("capacity")) {
-                return Some(v);
-            }
-        }
+    ui.set_date_label(date_ro(&now).into());
+    let (level, state) = system::battery().unwrap_or((-1, "Necunoscut"));
+    ui.set_battery(level);
+    ui.set_battery_state(state.into());
+    if let Some(b) = system::brightness() {
+        ui.set_brightness(b);
     }
-    None
+    if with_wifi {
+        let wifi = system::wifi();
+        ui.set_wifi_on(wifi.on);
+        ui.set_network(wifi.network.into());
+        ui.set_signal(wifi.signal);
+    }
 }
 
-/// Percent from the first backlight device, if the node exists.
-fn read_brightness_percent() -> Option<i32> {
-    let dir = std::fs::read_dir("/sys/class/backlight").ok()?;
-    for entry in dir.flatten() {
-        let base = entry.path();
-        let Some(now) = read_i32(base.join("brightness")) else {
-            continue;
-        };
-        let Some(max) = read_i32(base.join("max_brightness")) else {
-            continue;
-        };
-        if max <= 0 {
-            continue;
-        }
-        return Some(((now as i64 * 100) / max as i64).clamp(0, 100) as i32);
-    }
-    None
+/// "Miercuri, 30 decembrie"
+fn date_ro(now: &DateTime<Local>) -> String {
+    const DAYS: [&str; 7] = [
+        "Luni",
+        "Marți",
+        "Miercuri",
+        "Joi",
+        "Vineri",
+        "Sâmbătă",
+        "Duminică",
+    ];
+    const MONTHS: [&str; 12] = [
+        "ianuarie",
+        "februarie",
+        "martie",
+        "aprilie",
+        "mai",
+        "iunie",
+        "iulie",
+        "august",
+        "septembrie",
+        "octombrie",
+        "noiembrie",
+        "decembrie",
+    ];
+    let day = DAYS[now.weekday().num_days_from_monday() as usize];
+    format!("{day}, {} {}", now.day(), MONTHS[now.month0() as usize])
 }

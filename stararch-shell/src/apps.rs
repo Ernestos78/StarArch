@@ -8,11 +8,13 @@ use std::path::PathBuf;
 pub struct App {
     pub name: String,
     pub exec: String,
+    /// Icon name or absolute path from the `Icon` key.
+    pub icon: String,
 }
 
 /// Parse one `.desktop` file. `None` when it should not appear on the home screen.
 pub fn parse(text: &str) -> Option<App> {
-    let (mut name, mut exec, mut kind) = (None, None, None);
+    let (mut name, mut exec, mut kind, mut icon) = (None, None, None, String::new());
     let mut in_entry = false;
     for line in text.lines().map(str::trim) {
         if line.starts_with('[') {
@@ -28,6 +30,7 @@ pub fn parse(text: &str) -> Option<App> {
         match (key.trim(), value.trim()) {
             ("Name", v) => name = Some(v.to_string()),
             ("Exec", v) => exec = Some(strip_field_codes(v)),
+            ("Icon", v) => icon = v.to_string(),
             ("Type", v) => kind = Some(v.to_string()),
             // Terminal apps need a terminal wrapper, which the shell does not have yet.
             ("NoDisplay" | "Hidden" | "Terminal", "true") => return None,
@@ -40,6 +43,7 @@ pub fn parse(text: &str) -> Option<App> {
     Some(App {
         name: name?,
         exec: exec.filter(|e| !e.is_empty())?,
+        icon,
     })
 }
 
@@ -89,6 +93,32 @@ pub fn installed() -> Vec<App> {
     apps
 }
 
+/// Find the image for an icon name in the usual theme folders.
+pub fn icon_path(icon: &str) -> Option<PathBuf> {
+    if icon.is_empty() {
+        return None;
+    }
+    if icon.starts_with('/') {
+        return Some(PathBuf::from(icon)).filter(|p| p.is_file());
+    }
+    let sizes = ["scalable", "256x256", "128x128", "96x96", "64x64", "48x48"];
+    let themed = ["hicolor", "Adwaita"].iter().flat_map(|theme| {
+        sizes.iter().flat_map(move |size| {
+            ["svg", "png"]
+                .iter()
+                .map(move |ext| format!("/usr/share/icons/{theme}/{size}/apps/{icon}.{ext}"))
+        })
+    });
+    themed
+        .chain(
+            ["svg", "png"]
+                .iter()
+                .map(|ext| format!("/usr/share/pixmaps/{icon}.{ext}")),
+        )
+        .map(PathBuf::from)
+        .find(|p| p.is_file())
+}
+
 /// Start an app without blocking the UI, and reap it when it exits.
 pub fn launch(app: &App) {
     match std::process::Command::new("sh")
@@ -114,7 +144,8 @@ mod tests {
             a,
             App {
                 name: "Files".into(),
-                exec: "nautilus --new-window".into()
+                exec: "nautilus --new-window".into(),
+                icon: String::new()
             }
         );
     }

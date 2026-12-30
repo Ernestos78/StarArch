@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// StarArch shell UI, logical size 720x1480 (the S9+ panel at scale 2).
+
+export struct AppItem { name: string, letter: string, icon: image, has-icon: bool }
+
+global Theme {
+    out property <color> text: #f5f6ff;
+    out property <color> dim: #a9adda;
+    out property <color> accent: #8ea0ff;
+    out property <color> card: #ffffff14;
+    out property <color> line: #ffffff1f;
+}
+
+component Star inherits Path {
+    viewbox-width: 128;
+    viewbox-height: 128;
+    fill: Theme.text;
+    commands: "M 64 6 C 69 45 83 59 122 64 C 83 69 69 83 64 122 C 59 83 45 69 6 64 C 45 59 59 45 64 6 Z";
+}
+
+component StatusBar inherits Rectangle {
+    in property <string> time;
+    in property <int> battery;
+    in property <int> signal;
+    height: 64px;
+    HorizontalLayout {
+        padding-left: 32px;
+        padding-right: 32px;
+        spacing: 16px;
+        Text { text: root.time; color: Theme.text; font-size: 26px; font-weight: 700; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        // Wi-Fi strength, hidden when not connected.
+        if root.signal > 0: HorizontalLayout {
+            spacing: 4px;
+            for i in 4: Rectangle {
+                width: 6px;
+                Rectangle {
+                    y: parent.height - self.height - 22px;
+                    height: 7px + i * 5px;
+                    border-radius: 2px;
+                    background: root.signal > i * 25 ? Theme.text : Theme.line;
+                }
+            }
+        }
+        Text {
+            text: root.battery < 0 ? "" : root.battery + "%";
+            color: Theme.text; font-size: 24px; vertical-alignment: center;
+        }
+    }
+}
+
+component Tile inherits Rectangle {
+    in property <AppItem> app;
+    in property <int> index;
+    callback tapped;
+    property <[color]> tops: [#6d7cff, #ff7aa2, #2fd4c0, #ffb347, #b07cff, #4fb8ff];
+    property <[color]> bottoms: [#3b3fb8, #b8356a, #12766f, #c25a12, #6330b0, #1f5fb8];
+    height: 168px;
+
+    icon := Rectangle {
+        y: 0;
+        x: (parent.width - self.width) / 2;
+        width: 112px;
+        height: 112px;
+        border-radius: 32px;
+        background: root.app.has-icon ? Theme.card
+            : @linear-gradient(160deg, tops[mod(root.index, 6)] 0%, bottoms[mod(root.index, 6)] 100%);
+        opacity: touch.pressed ? 0.6 : 1;
+        if root.app.has-icon: Image { width: 80px; height: 80px; source: root.app.icon; image-fit: contain; }
+        if !root.app.has-icon: Text { text: root.app.letter; color: white; font-size: 52px; font-weight: 600; }
+    }
+    Text {
+        y: 124px; x: 8px; width: parent.width - 16px;
+        text: root.app.name; color: Theme.text; font-size: 20px;
+        horizontal-alignment: center; overflow: elide;
+    }
+    touch := TouchArea { clicked => { root.tapped(); } }
+}
+
+component Card inherits Rectangle {
+    background: Theme.card;
+    border-radius: 28px;
+    border-width: 1px;
+    border-color: Theme.line;
+}
+
+component Settings inherits Rectangle {
+    in property <int> battery;
+    in property <string> battery-state;
+    in property <int> brightness;
+    in property <bool> wifi-on;
+    in property <string> network;
+    callback set-brightness(int);
+    callback toggle-wifi;
+
+    VerticalLayout {
+        padding: 32px;
+        spacing: 20px;
+        alignment: start;
+        Text { text: "Setări"; color: Theme.text; font-size: 48px; font-weight: 700; }
+        Card {
+            height: 150px;
+            Text { x: 28px; y: 24px; text: "Luminozitate"; color: Theme.text; font-size: 26px; }
+            Text { x: parent.width - self.width - 28px; y: 24px; text: root.brightness + "%"; color: Theme.dim; font-size: 24px; }
+            track := Rectangle {
+                x: 28px; y: 88px; width: parent.width - 56px; height: 36px;
+                border-radius: 18px; background: Theme.line;
+                Rectangle {
+                    x: 0; width: max(36px, parent.width * root.brightness / 100);
+                    border-radius: 18px; background: Theme.accent;
+                }
+                drag := TouchArea {
+                    // Never below 5 %, so the screen cannot go black.
+                    function pick() {
+                        root.set-brightness(clamp(round(self.mouse-x / self.width * 100), 5, 100));
+                    }
+                    clicked => { self.pick(); }
+                    moved => { if self.pressed { self.pick(); } }
+                }
+            }
+        }
+        Card {
+            height: 120px;
+            Text { x: 28px; y: 24px; text: "Wi-Fi"; color: Theme.text; font-size: 26px; }
+            Text { x: 28px; y: 66px; text: root.wifi-on ? (root.network == "" ? "Neconectat" : root.network) : "Oprit"; color: Theme.dim; font-size: 22px; }
+            Rectangle {
+                x: parent.width - self.width - 28px; y: 36px; width: 92px; height: 48px;
+                border-radius: 24px; background: root.wifi-on ? Theme.accent : Theme.line;
+                Rectangle { x: root.wifi-on ? 48px : 4px; y: 4px; width: 40px; height: 40px; border-radius: 20px; background: white; }
+                TouchArea { clicked => { root.toggle-wifi(); } }
+            }
+        }
+        Card {
+            height: 120px;
+            Text { x: 28px; y: 24px; text: "Baterie"; color: Theme.text; font-size: 26px; }
+            Text { x: 28px; y: 66px; text: root.battery-state; color: Theme.dim; font-size: 22px; }
+            Text { x: parent.width - self.width - 28px; y: 36px; text: root.battery < 0 ? "--" : root.battery + "%"; color: Theme.text; font-size: 40px; font-weight: 700; }
+        }
+        Card {
+            height: 120px;
+            Text { x: 28px; y: 24px; text: "Despre"; color: Theme.text; font-size: 26px; }
+            Text { x: 28px; y: 66px; text: "StarArch pentru Galaxy S9+ (SM-G965F)"; color: Theme.dim; font-size: 22px; }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "StarArch";
+    preferred-width: 720px;
+    preferred-height: 1480px;
+    background: #0b0a1f;
+
+    in property <string> time: "--:--";
+    in property <string> date-label;
+    in property <int> battery: -1;
+    in property <string> battery-state: "Necunoscut";
+    in property <int> brightness: 50;
+    in property <bool> wifi-on;
+    in property <string> network;
+    in property <int> signal;
+    in property <[AppItem]> apps;
+    in-out property <bool> settings-open;
+    callback launch(int);
+    callback set-brightness(int);
+    callback toggle-wifi;
+
+    Rectangle { background: @linear-gradient(170deg, #07061a 0%, #1b1754 55%, #4a3f9e 100%); }
+
+    StatusBar { y: 0; time: root.time; battery: root.battery; signal: root.signal; }
+
+    if !root.settings-open: Rectangle {
+        y: 64px;
+        height: root.height - 64px - 150px;
+        Text { y: 48px; width: parent.width; horizontal-alignment: center; text: root.time; color: Theme.text; font-size: 132px; font-weight: 300; }
+        Text { y: 212px; width: parent.width; horizontal-alignment: center; text: root.date-label; color: Theme.dim; font-size: 28px; }
+        Flickable {
+            y: 300px;
+            height: parent.height - 300px;
+            viewport-width: self.width;
+            viewport-height: ceil(root.apps.length / 4) * 184px;
+            for app[i] in root.apps: Tile {
+                x: 16px + mod(i, 4) * (root.width - 32px) / 4;
+                y: floor(i / 4) * 184px;
+                width: (root.width - 32px) / 4;
+                app: app;
+                index: i;
+                tapped => { root.launch(i); }
+            }
+        }
+    }
+
+    if root.settings-open: Settings {
+        y: 64px;
+        height: root.height - 64px - 150px;
+        battery: root.battery;
+        battery-state: root.battery-state;
+        brightness: root.brightness;
+        wifi-on: root.wifi-on;
+        network: root.network;
+        set-brightness(v) => { root.set-brightness(v); }
+        toggle-wifi => { root.toggle-wifi(); }
+    }
+
+    // Dock: home and settings.
+    Card {
+        x: 40px;
+        y: root.height - 128px;
+        width: root.width - 80px;
+        height: 100px;
+        border-radius: 50px;
+        HorizontalLayout {
+            for label[i] in ["Acasă", "Setări"]: Rectangle {
+                width: (root.width - 80px) / 2;
+                property <bool> active: (i == 1) == root.settings-open;
+                Rectangle {
+                    width: parent.width - 24px; height: 76px; border-radius: 38px;
+                    background: parent.active ? Theme.accent.with-alpha(0.35) : transparent;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    if i == 0: VerticalLayout { alignment: center; Star { width: 30px; height: 30px; } }
+                    Text { text: label; color: Theme.text; font-size: 26px; font-weight: 600; vertical-alignment: center; }
+                }
+                TouchArea { clicked => { root.settings-open = i == 1; } }
+            }
+        }
+    }
+}
