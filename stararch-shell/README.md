@@ -22,15 +22,20 @@ Dark flat panel, neon-green hairline. No blur and no shadow, so the bar does not
 Grid of installed apps from `.desktop` files; tap to launch. Terminal apps are hidden for now.
 Icons are letter tiles. Battery is now read from whichever supply has type `Battery`.
 
+## Step 3: new look and settings
+
+Gradient home screen with a large clock, app icons (letter tile as fallback) and a dock.
+Settings: brightness (through logind), Wi-Fi on/off (`nmcli`), battery and about.
+`ui/main.slint` replaces the screens from steps 1 and 2. Not tested on the phone.
+
 ## Files
 
 | File | Role |
 | --- | --- |
-| `Cargo.toml` | Crate, Slint 1.19, release profile |
-| `src/main.rs` | Window, 1 Hz refresh |
-| `ui/topbar.slint` | The bar |
-| `ui/launcher.slint` | App grid |
-| `src/apps.rs` | `.desktop` parsing and launching |
+| `ui/main.slint` | All screens |
+| `src/main.rs` | Wiring and refresh |
+| `src/apps.rs` | `.desktop` files, icons, launching |
+| `src/system.rs` | Battery, brightness, Wi-Fi |
 
 ## Run
 
