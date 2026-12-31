@@ -177,7 +177,7 @@ jobs:
           cargo test --release
           cargo build --release
           mkdir dist
-          cp target/release/stararch-{shell,files,settings,bar,recents,quick} data/* dist/
+          cp target/release/stararch-{shell,files,settings,bar,recents,quick,power} data/* dist/
           cp ../rootfs/overlay/usr/local/sbin/stararch-doctor dist/
           tar -C dist -czf stararch-shell-aarch64.tar.gz .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4

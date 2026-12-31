@@ -231,7 +231,7 @@ ok() { if sh -c "$2" >/dev/null 2>&1; then echo "OK    $1"; else echo "FAIL  $1"
 if [ ! -x /usr/local/bin/stararch-shell ]; then
     echo "not installed"
 else
-    for p in shell files settings recents quick bar; do
+    for p in shell files settings recents quick bar power; do
         ok "program stararch-$p starts (libraries found)" \
             "test -x /usr/local/bin/stararch-$p && ! ldd /usr/local/bin/stararch-$p | grep -q 'not found'"
     done

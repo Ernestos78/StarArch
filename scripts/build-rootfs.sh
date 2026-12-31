@@ -385,7 +385,7 @@ if [ -n "${STARARCH_SHELL_DIR:-}" ]; then
 	tar -C "$R/tmp/shell" -xzf "$STARARCH_SHELL_DIR/stararch-shell-aarch64.tar.gz"
 	chroot "$R" sh /tmp/shell/install.sh
 	# Fail the build if a binary needs a library the image does not have.
-	for b in shell files settings bar recents quick; do
+	for b in shell files settings bar recents quick power; do
 		libs=$(chroot "$R" ldd "/usr/local/bin/stararch-$b")
 		case "$libs" in *"not found"*) echo "ERROR: stararch-$b: $libs" >&2; exit 1 ;; esac
 	done

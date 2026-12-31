@@ -1,0 +1,16 @@
+#!/bin/sh
+# Update StarArch Shell from the latest GitHub build. No reflash, keeps your data.
+set -eu
+[ "$(id -u)" = 0 ] || { echo "usage: sudo stararch-update" >&2; exit 2; }
+url=https://github.com/Ernestos78/StarArch/releases/download/shell-latest
+name=stararch-shell-aarch64.tar.gz
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+cd "$dir"
+curl -fsSLO "$url/$name"
+curl -fsSLO "$url/$name.sha256"
+sha256sum -c "$name.sha256"
+mkdir new
+tar -C new -xzf "$name"
+sh new/install.sh
+echo "Updated. Restart with: sudo systemctl restart greetd"

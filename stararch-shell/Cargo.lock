@@ -3765,6 +3765,7 @@ dependencies = [
  "slint",
  "smithay-client-toolkit 0.20.0",
  "wayland-client",
+ "wayland-protocols",
  "wayland-protocols-wlr",
 ]
 

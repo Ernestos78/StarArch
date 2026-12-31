@@ -4,6 +4,8 @@ dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
 command -v squeekboard >/dev/null && squeekboard &
 # Notifications, if mako is installed.
 command -v mako >/dev/null && mako &
+# Power button and idle timeout turn the screen off.
+(while :; do stararch-power; sleep 2; done) &
 (while :; do stararch-bar; sleep 2; done) &
 fails=0
 while [ "$fails" -lt 3 ]; do

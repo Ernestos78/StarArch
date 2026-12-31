@@ -4,7 +4,7 @@ on:
   push:
     paths: ['stararch-shell/**', 'rootfs/overlay/usr/local/sbin/stararch-doctor', '.github/workflows/shell.yml']
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-24.04-arm
@@ -20,10 +20,20 @@ jobs:
       - name: Package
         run: |
           mkdir dist
-          cp target/release/stararch-{shell,files,settings,bar,recents,quick} data/* dist/
+          cp target/release/stararch-{shell,files,settings,bar,recents,quick,power} data/* dist/
           cp ../rootfs/overlay/usr/local/sbin/stararch-doctor dist/
           tar -C dist -czf stararch-shell-aarch64.tar.gz .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: stararch-shell-aarch64
           path: stararch-shell/stararch-shell-aarch64.tar.gz
+      - name: Publish for stararch-update
+        if: github.ref == 'refs/heads/stararch-shell' || github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum stararch-shell-aarch64.tar.gz > stararch-shell-aarch64.tar.gz.sha256
+          gh release view shell-latest >/dev/null 2>&1 || gh release create shell-latest --target "$GITHUB_SHA" --prerelease \
+            --title "StarArch Shell (latest build)" \
+            --notes "Automatic build of stararch-shell for aarch64. Not verified on hardware. Built with Slint (https://slint.dev). Source: the stararch-shell directory, GPL-2.0-only."
+          gh release upload shell-latest stararch-shell-aarch64.tar.gz stararch-shell-aarch64.tar.gz.sha256 --clobber

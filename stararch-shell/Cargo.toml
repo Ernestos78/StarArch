@@ -27,6 +27,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 smithay-client-toolkit = { version = "0.20", default-features = false }
 wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 
 # Steady 60 fps on Mali-G72. Thin LTO keeps the link step smaller than full LTO.
 [profile.release]
