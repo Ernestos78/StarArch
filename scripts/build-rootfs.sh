@@ -175,7 +175,7 @@ MEDIA_PKGS="mpv ffmpeg v4l-utils gstreamer gst-plugins-base gst-plugins-good gst
 # Missing names are skipped (never fatal).
 EXTRA_HW_PKGS="gpsd geoclue neard libcamera libcamera-tools gnome-camera stress-ng"
 OPTIONAL_PACKAGES=""
-for optional_pkg in gnome-control-center gnome-software $VULKAN_PKGS $SENSOR_PKGS $MEDIA_PKGS $EXTRA_HW_PKGS $FULL_APPS; do
+for optional_pkg in gnome-control-center gnome-software $VULKAN_PKGS $SENSOR_PKGS $MEDIA_PKGS $EXTRA_HW_PKGS mako libnotify $FULL_APPS; do
 	if pacman -Si "$optional_pkg" >/dev/null 2>&1; then
 		OPTIONAL_PACKAGES="$OPTIONAL_PACKAGES $optional_pkg"
 	else
@@ -377,6 +377,23 @@ user = "stararch"
 CFG
 ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/display-manager.service"
 ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/graphical.target.wants/greetd.service"
+# StarArch Shell (Rust), built by CI. Default interface; Phosh stays installed
+# and stararch-start falls back to it if the session ends early.
+if [ -n "${STARARCH_SHELL_DIR:-}" ]; then
+	echo "=== StarArch Shell ==="
+	mkdir -p "$R/tmp/shell"
+	tar -C "$R/tmp/shell" -xzf "$STARARCH_SHELL_DIR/stararch-shell-aarch64.tar.gz"
+	chroot "$R" sh /tmp/shell/install.sh
+	# Fail the build if a binary needs a library the image does not have.
+	for b in shell files settings bar recents quick; do
+		libs=$(chroot "$R" ldd "/usr/local/bin/stararch-$b")
+		case "$libs" in *"not found"*) echo "ERROR: stararch-$b: $libs" >&2; exit 1 ;; esac
+	done
+	cp "$R/etc/greetd/config.toml" "$R/etc/greetd/config.toml.phosh-backup"
+	chroot "$R" stararch-ui shell
+	grep -q '^command = "/usr/local/bin/stararch-start"$' "$R/etc/greetd/config.toml"
+	rm -rf "$R/tmp/shell"
+fi
 # Persistent journal: the log of a crash/reboot on battery survives the restart.
 mkdir -p "$R/var/log/journal" "$R/etc/systemd/journald.conf.d"
 printf '[Journal]\nStorage=persistent\nSystemMaxUse=100M\nSyncIntervalSec=5s\n' > "$R/etc/systemd/journald.conf.d/50-stararch.conf"

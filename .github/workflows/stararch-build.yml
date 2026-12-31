@@ -60,7 +60,7 @@ jobs:
   arch_rootfs:
     name: Arch Linux ARM rootfs (STARARCH ext4 + root.img.xz)
     # The rootfs needs the exact kernel release + modules built by kernel_boot.
-    needs: kernel_boot
+    needs: [kernel_boot, shell]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -83,6 +83,12 @@ jobs:
         with:
           name: stararch-modules
           path: build/modules-artifact
+
+      - name: Download StarArch Shell
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: stararch-shell-image
+          path: build/shell-artifact
 
       - name: Install build dependencies (no bsdtar; libarchive-tools provides it; no Ubuntu rootfs)
         run: |
@@ -113,6 +119,7 @@ jobs:
             STARARCH_SSH_PUBLIC_KEY="$STARARCH_SSH_PUBLIC_KEY" \
             STARARCH_MODULES_DIR="$GITHUB_WORKSPACE/build/modules-artifact" \
             STARARCH_KERNEL_RELEASE="$REL" \
+            STARARCH_SHELL_DIR="$GITHUB_WORKSPACE/build/shell-artifact" \
             STARARCH_REQUIRE_AUDIO_BT=1 \
             STARARCH_FULL_APPS="$FULL_APPS" \
             bash scripts/build-rootfs.sh "$GITHUB_WORKSPACE/build/root.img"
@@ -153,6 +160,32 @@ jobs:
             build/root.img.sha256
 
       # -------------------------------------------------------------- kernel ---
+  shell:
+    name: StarArch Shell (Rust, aarch64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - name: Test and build
+        working-directory: stararch-shell
+        run: |
+          sudo apt-get update && sudo apt-get install -y libfontconfig-dev libxkbcommon-dev pkg-config
+          rustup default stable && rustup update stable
+          cargo test --release
+          cargo build --release
+          mkdir dist
+          cp target/release/stararch-{shell,files,settings,bar,recents,quick} data/* dist/
+          cp ../rootfs/overlay/usr/local/sbin/stararch-doctor dist/
+          tar -C dist -czf stararch-shell-aarch64.tar.gz .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: stararch-shell-image
+          if-no-files-found: error
+          path: stararch-shell/stararch-shell-aarch64.tar.gz
+
   kernel_boot:
     name: star2lte mainline kernel + uniLoader boot-s9plus.img
     runs-on: ubuntu-24.04
@@ -496,6 +529,8 @@ jobs:
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-battery-guard.service"
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-gpu.service"
           test -x "$MNT/usr/local/sbin/stararch-rotate"
+          test -x "$MNT/usr/local/bin/stararch-shell"
+          grep -q stararch-start "$MNT/etc/greetd/config.toml"
           test -x "$MNT/usr/local/sbin/stararch-gpu"
           test -s "$MNT/etc/mpv/mpv.conf"
           test -s "$MNT/etc/sysctl.d/60-stararch.conf"
