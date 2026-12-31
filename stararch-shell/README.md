@@ -53,6 +53,7 @@ Files and Settings are separate programs with `.desktop` entries. `stararch-bar`
 close the current app, go home, show or hide the keyboard (squeekboard).
 Tested in sway on a PC (home and close buttons). Not tested on the phone; the keyboard button is untested.
 Holding the home handle opens the list of open apps (`stararch-recents`).
+The top bar shows the time and battery; tapping it opens quick settings (`stararch-quick`).
 Files can create and rename, and copies in the background. Settings lists Wi-Fi networks and connects
 (password on stdin, never on the command line).
 Settings has volume (`wpctl`) and Bluetooth (`bluetoothctl`, devices without a PIN). Files opens the

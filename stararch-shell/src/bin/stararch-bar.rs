@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-//! Bottom bar, always above apps (wlr-layer-shell): close app, home, keyboard.
+//! Bars above apps (wlr-layer-shell). Bottom: close app, home, keyboard.
+//! Top: clock and battery; a tap opens quick settings.
 
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
@@ -24,7 +25,7 @@ use smithay_client_toolkit::{
 use wayland_client::{
     event_created_child,
     globals::registry_queue_init,
-    protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface, wl_touch},
+    protocol::{wl_callback, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface, wl_touch},
     Connection, Dispatch, Proxy, QueueHandle,
 };
 use wayland_protocols_wlr::foreign_toplevel::v1::client::{
@@ -34,6 +35,48 @@ use wayland_protocols_wlr::foreign_toplevel::v1::client::{
 
 const HEIGHT: u32 = 56;
 const SHELL: &str = "stararch-shell";
+const TOP: u32 = 36;
+const QUICK: &str = "stararch-quick";
+
+/// 3x5 bitmap rows for the few characters the top bar shows.
+fn glyph(c: char) -> [u8; 5] {
+    match c {
+        '0' => [7, 5, 5, 5, 7],
+        '1' => [2, 6, 2, 2, 7],
+        '2' => [7, 1, 7, 4, 7],
+        '3' => [7, 1, 7, 1, 7],
+        '4' => [5, 5, 7, 1, 1],
+        '5' => [7, 4, 7, 1, 7],
+        '6' => [7, 4, 7, 5, 7],
+        '7' => [7, 1, 1, 1, 1],
+        '8' => [7, 5, 7, 5, 7],
+        '9' => [7, 5, 7, 1, 7],
+        ':' => [0, 2, 0, 2, 0],
+        '%' => [5, 1, 2, 4, 5],
+        _ => [0; 5],
+    }
+}
+
+/// Is this pixel part of `text` drawn with its top left corner at (left, 8)?
+fn text_ink(text: &str, left: i32, x: i32, y: i32) -> bool {
+    let (dx, dy) = (x - left, y - 8);
+    if dx < 0 || !(0..20).contains(&dy) {
+        return false;
+    }
+    let Some(c) = text.chars().nth(dx as usize / 16) else {
+        return false;
+    };
+    let column = dx % 16 / 4;
+    column < 3 && glyph(c)[dy as usize / 4] & (4 >> column) != 0
+}
+
+fn clock() -> String {
+    std::process::Command::new("date")
+        .arg("+%H:%M")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
 
 struct Window {
     handle: Handle,
@@ -48,7 +91,10 @@ struct Bar {
     shm: Shm,
     pool: SlotPool,
     layer: LayerSurface,
+    top: LayerSurface,
     width: u32,
+    top_width: u32,
+    touch_top: bool,
     windows: Vec<Window>,
     keyboard: bool,
     /// Compositor time of the last press, in milliseconds.
@@ -91,6 +137,43 @@ impl Bar {
         if buffer.attach_to(surface).is_ok() {
             surface.damage_buffer(0, 0, w, h);
             surface.commit();
+        }
+    }
+
+    fn draw_top(&mut self) {
+        let (w, h) = (self.top_width as i32, TOP as i32);
+        let time = clock();
+        let battery = stararch_shell::system::battery()
+            .map(|(level, _)| format!("{level}%"))
+            .unwrap_or_default();
+        let right = w - 16 - battery.len() as i32 * 16;
+        let Ok((buffer, canvas)) = self
+            .pool
+            .create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)
+        else {
+            return;
+        };
+        for (i, pixel) in canvas.chunks_exact_mut(4).enumerate() {
+            let (x, y) = (i as i32 % w, i as i32 / w);
+            let on = text_ink(&time, 20, x, y) || text_ink(&battery, right, x, y);
+            let color: u32 = if on { 0xfff5_f6ff } else { 0xff0b_0a1f };
+            pixel.copy_from_slice(&color.to_le_bytes());
+        }
+        let surface = self.top.wl_surface();
+        if buffer.attach_to(surface).is_ok() {
+            surface.damage_buffer(0, 0, w, h);
+            surface.commit();
+        }
+    }
+
+    /// Bring quick settings forward, or start them.
+    fn open_quick(&mut self) {
+        let seat = self.seats.seats().next();
+        if let (Some(w), Some(seat)) = (self.windows.iter().find(|w| w.app_id == QUICK), seat) {
+            w.handle.unset_minimized();
+            w.handle.activate(&seat);
+        } else if let Ok(mut child) = std::process::Command::new(QUICK).spawn() {
+            std::thread::spawn(move || child.wait());
         }
     }
 
@@ -153,6 +236,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     layer.set_exclusive_zone(HEIGHT as i32);
     layer.commit();
 
+    let surface = compositor.create_surface(&qh);
+    let top = layers.create_layer_surface(&qh, surface, Layer::Top, Some("stararch-top"), None);
+    top.set_anchor(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT);
+    top.set_size(0, TOP);
+    top.set_exclusive_zone(TOP as i32);
+    top.commit();
+
+    // A sync request every few seconds wakes the loop to redraw the clock.
+    let (waker, handle) = (conn.clone(), qh.clone());
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        waker.display().sync(&handle, ());
+        if waker.flush().is_err() {
+            break;
+        }
+    });
+
     let mut bar = Bar {
         registry: RegistryState::new(&globals),
         seats: SeatState::new(&globals, &qh),
@@ -160,7 +260,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pool: SlotPool::new(720 * HEIGHT as usize * 4, &shm)?,
         shm,
         layer,
+        top,
         width: 720,
+        top_width: 720,
+        touch_top: false,
         windows: Vec::new(),
         keyboard: false,
         pressed: 0,
@@ -181,10 +284,17 @@ impl LayerShellHandler for Bar {
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &LayerSurface,
+        layer: &LayerSurface,
         configure: LayerSurfaceConfigure,
         _: u32,
     ) {
+        if layer.wl_surface() == self.top.wl_surface() {
+            if configure.new_size.0 > 0 {
+                self.top_width = configure.new_size.0;
+            }
+            self.draw_top();
+            return;
+        }
         if configure.new_size.0 > 0 {
             self.width = configure.new_size.0;
         }
@@ -239,6 +349,9 @@ impl PointerHandler for Bar {
         for event in events {
             match event.kind {
                 PointerEventKind::Press { time, .. } => self.pressed = time,
+                PointerEventKind::Release { .. } if &event.surface == self.top.wl_surface() => {
+                    self.open_quick();
+                }
                 PointerEventKind::Release { time, .. } => {
                     self.tap(event.position.0, time.saturating_sub(self.pressed));
                 }
@@ -256,12 +369,13 @@ impl TouchHandler for Bar {
         _: &wl_touch::WlTouch,
         _: u32,
         time: u32,
-        _: wl_surface::WlSurface,
+        surface: wl_surface::WlSurface,
         _: i32,
         position: (f64, f64),
     ) {
         self.pressed = time;
         self.touch_x = position.0;
+        self.touch_top = &surface == self.top.wl_surface();
     }
     fn up(
         &mut self,
@@ -272,7 +386,11 @@ impl TouchHandler for Bar {
         time: u32,
         _: i32,
     ) {
-        self.tap(self.touch_x, time.saturating_sub(self.pressed));
+        if self.touch_top {
+            self.open_quick();
+        } else {
+            self.tap(self.touch_x, time.saturating_sub(self.pressed));
+        }
     }
     fn motion(
         &mut self,
@@ -304,6 +422,19 @@ impl TouchHandler for Bar {
     ) {
     }
     fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {}
+}
+
+impl Dispatch<wl_callback::WlCallback, ()> for Bar {
+    fn event(
+        bar: &mut Self,
+        _: &wl_callback::WlCallback,
+        _: wl_callback::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        bar.draw_top();
+    }
 }
 
 impl Dispatch<Manager, ()> for Bar {
@@ -432,5 +563,7 @@ mod tests {
         assert!(super::ink(360, 28, 720), "home handle");
         assert!(super::ink(90, 28, 720), "cross");
         assert!(!super::ink(200, 4, 720));
+        assert!(super::text_ink("1", 0, 4, 8), "top of the one");
+        assert!(!super::text_ink("1", 0, 0, 8));
     }
 }

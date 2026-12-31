@@ -29,6 +29,27 @@ export component Button inherits Rectangle {
     ta := TouchArea { enabled: root.enabled; clicked => { root.tapped(); } }
 }
 
+export component Level inherits Card {
+    in property <string> label;
+    // Percent, or -1 when the device is missing.
+    in property <int> value;
+    in property <int> minimum;
+    callback picked(int);
+    height: 130px;
+    Text { x: 28px; y: 18px; text: root.label; color: Theme.text; font-size: 26px; }
+    Text { x: parent.width - self.width - 28px; y: 18px; text: root.value < 0 ? "indisponibil" : root.value + "%"; color: Theme.dim; font-size: 24px; }
+    Rectangle {
+        x: 28px; y: 74px; width: parent.width - 56px; height: 36px; border-radius: 18px; background: Theme.line;
+        Rectangle { x: 0; width: parent.width * max(0, root.value) / 100; border-radius: 18px; background: Theme.accent; }
+        TouchArea {
+            enabled: root.value >= 0;
+            function pick() { root.picked(clamp(round(self.mouse-x / self.width * 100), root.minimum, 100)); }
+            clicked => { self.pick(); }
+            moved => { if self.pressed { self.pick(); } }
+        }
+    }
+}
+
 export global Backgrounds {
     out property <[color]> top: [#07061a, #04141a, #1a0716, #000000];
     out property <[color]> mid: [#1b1754, #0d3b46, #4a1542, #000000];

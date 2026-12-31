@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-2.0-only
+import { Theme, Button, Level, Backdrop } from "theme.slint";
+
+export component QuickWindow inherits Window {
+    title: "Setări rapide";
+    preferred-width: 720px;
+    preferred-height: 1380px;
+    background: #0b0a1f;
+    in property <int> background-index;
+    in property <image> picture;
+    in property <int> brightness: -1;
+    in property <int> volume: -1;
+    in property <bool> wifi-on;
+    in property <bool> bt-present;
+    in property <bool> bt-on;
+    callback set-brightness(int);
+    callback set-volume(int);
+    callback toggle-wifi;
+    callback toggle-bluetooth;
+    callback open-settings;
+
+    Backdrop { index: root.background-index; picture: root.picture; }
+    VerticalLayout {
+        padding: 32px;
+        spacing: 20px;
+        alignment: start;
+        Text { text: "Rapid"; color: Theme.text; font-size: 48px; font-weight: 700; }
+        HorizontalLayout {
+            spacing: 20px;
+            Button { height: 120px; label: "Wi-Fi"; primary: root.wifi-on; tapped => { root.toggle-wifi(); } }
+            Button { height: 120px; label: "Bluetooth"; primary: root.bt-on; enabled: root.bt-present; tapped => { root.toggle-bluetooth(); } }
+        }
+        Level { label: "Luminozitate"; value: root.brightness; minimum: 5; picked(v) => { root.set-brightness(v); } }
+        Level { label: "Sunet"; value: root.volume; picked(v) => { root.set-volume(v); } }
+        Button { label: "Toate setările"; tapped => { root.open-settings(); } }
+    }
+}
