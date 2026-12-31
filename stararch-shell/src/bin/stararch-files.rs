@@ -104,6 +104,15 @@ fn connect(ui: &FilesWindow) {
         s.clipboard = at(s, i).map(|e| (e.path, cut));
         show(&ui, s, "Mergi în dosarul dorit și apasă Lipește");
     });
+    on!(on_open_sd, |ui, s| {
+        match stararch_shell::system::mount_sd() {
+            Some(dir) => {
+                s.dir = dir;
+                show(&ui, s, "");
+            }
+            None => show(&ui, s, "Nu găsesc un card microSD"),
+        }
+    });
     on!(on_create_folder, |ui, s, name| {
         let ok = files::new_folder(&s.dir, &name).is_ok();
         show(

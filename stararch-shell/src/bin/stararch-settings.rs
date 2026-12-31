@@ -16,6 +16,10 @@ fn refresh(ui: &SettingsWindow) {
     if let Some(b) = system::brightness() {
         ui.set_brightness(b);
     }
+    ui.set_volume(system::volume().unwrap_or(-1));
+    let bt = system::bluetooth_on();
+    ui.set_bt_present(bt.is_some());
+    ui.set_bt_on(bt == Some(true));
     let wifi = system::wifi();
     ui.set_wifi_on(wifi.on);
     ui.set_network(wifi.network.into());
@@ -96,6 +100,77 @@ fn main() -> Result<(), slint::PlatformError> {
             });
         },
     );
+
+    let weak = ui.as_weak();
+    ui.on_set_volume(move |percent| {
+        system::set_volume(percent);
+        if let Some(ui) = weak.upgrade() {
+            ui.set_volume(percent);
+        }
+    });
+    let weak = ui.as_weak();
+    ui.on_toggle_bluetooth(move || {
+        if let Some(ui) = weak.upgrade() {
+            let on = !ui.get_bt_on();
+            if system::set_bluetooth(on) {
+                ui.set_bt_on(on);
+            }
+        }
+    });
+    let found = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, String)>::new()));
+    let (weak, list) = (ui.as_weak(), found.clone());
+    ui.on_scan_bluetooth(move || {
+        let (weak, list) = (weak.clone(), list.clone());
+        if let Some(ui) = weak.upgrade() {
+            ui.set_bt_message("Se caută…".into());
+        }
+        std::thread::spawn(move || {
+            let devices = system::bluetooth_devices();
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                let names: Vec<slint::SharedString> =
+                    devices.iter().map(|(_, n)| n.as_str().into()).collect();
+                ui.set_bt_message(
+                    if names.is_empty() {
+                        "Niciun dispozitiv"
+                    } else {
+                        ""
+                    }
+                    .into(),
+                );
+                ui.set_bt_devices(slint::ModelRc::new(slint::VecModel::from(names)));
+                if let Ok(mut l) = list.lock() {
+                    *l = devices;
+                }
+            });
+        });
+    });
+    let weak = ui.as_weak();
+    ui.on_connect_bluetooth(move |i| {
+        let Some(address) = found
+            .lock()
+            .ok()
+            .and_then(|l| l.get(i as usize).map(|d| d.0.clone()))
+        else {
+            return;
+        };
+        let weak = weak.clone();
+        if let Some(ui) = weak.upgrade() {
+            ui.set_bt_message("Se conectează…".into());
+        }
+        std::thread::spawn(move || {
+            let ok = system::bluetooth_connect(&address);
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                ui.set_bt_message(
+                    if ok {
+                        "Conectat"
+                    } else {
+                        "Nu m-am putut conecta"
+                    }
+                    .into(),
+                );
+            });
+        });
+    });
 
     refresh(&ui);
     let weak = ui.as_weak();

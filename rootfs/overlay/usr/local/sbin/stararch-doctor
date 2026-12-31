@@ -238,6 +238,12 @@ else
     for c in phoc phosh-session squeekboard nmcli busctl xdg-open; do
         ok "command $c" "command -v $c"
     done
+    for c in wpctl bluetoothctl udisksctl mako; do
+        ok "command $c" "command -v $c"
+    done
+    ok "sound output"             "grep -q '\\[' /proc/asound/cards"
+    ok "Bluetooth controller"     "ls /sys/class/bluetooth/hci*"
+    ok "microSD (if inserted)"    "ls /sys/block/mmcblk*"
     ok "selected at boot (else Phosh)" "grep -q stararch-start /etc/greetd/config.toml"
     ok "phoc running"                  "pgrep -x phoc"
     ok "home screen running"           "pgrep -f '^(/usr/local/bin/)?stararch-shell$'"

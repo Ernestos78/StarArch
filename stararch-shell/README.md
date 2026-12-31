@@ -55,7 +55,9 @@ Tested in sway on a PC (home and close buttons). Not tested on the phone; the ke
 Holding the home handle opens the list of open apps (`stararch-recents`).
 Files can create and rename, and copies in the background. Settings lists Wi-Fi networks and connects
 (password on stdin, never on the command line).
-Still missing: lock screen, notifications, quick settings, status bar over apps, Bluetooth pairing, sound, microSD.
+Settings has volume (`wpctl`) and Bluetooth (`bluetoothctl`, devices without a PIN). Files opens the
+microSD card (`udisksctl`). Notifications use `mako` if installed. None of this is tested on the phone.
+Still missing: lock screen, quick settings panel, status bar over apps.
 
 ## Try it on the phone (no reflash)
 

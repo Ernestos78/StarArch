@@ -160,8 +160,113 @@ pub fn connect(ssid: &str, password: &str) -> bool {
     child.wait().is_ok_and(|s| s.success())
 }
 
+fn output(program: &str, args: &[&str]) -> Option<String> {
+    let o = Command::new(program)
+        .args(args)
+        .env("LC_ALL", "C.UTF-8")
+        .output()
+        .ok()?;
+    o.status
+        .success()
+        .then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+/// Volume in percent from PipeWire, `None` when there is no sound output.
+pub fn volume() -> Option<i32> {
+    parse_volume(&output("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"])?)
+}
+
+fn parse_volume(text: &str) -> Option<i32> {
+    let v: f32 = text.split_whitespace().nth(1)?.parse().ok()?;
+    Some((v * 100.0).round().clamp(0.0, 100.0) as i32)
+}
+
+pub fn set_volume(percent: i32) {
+    let v = format!("{}%", percent.clamp(0, 100));
+    run(Command::new("wpctl").args(["set-volume", "@DEFAULT_AUDIO_SINK@", &v]));
+}
+
+/// `None` when there is no Bluetooth controller.
+pub fn bluetooth_on() -> Option<bool> {
+    let show = output("bluetoothctl", &["--timeout", "3", "show"])?;
+    show.contains("Powered:")
+        .then(|| show.contains("Powered: yes"))
+}
+
+pub fn set_bluetooth(on: bool) -> bool {
+    output("bluetoothctl", &["power", if on { "on" } else { "off" }]).is_some()
+}
+
+/// Scan for a few seconds, then return `(address, name)` of known devices. Blocks.
+pub fn bluetooth_devices() -> Vec<(String, String)> {
+    let _ = output("bluetoothctl", &["--timeout", "8", "scan", "on"]);
+    parse_devices(&output("bluetoothctl", &["devices"]).unwrap_or_default())
+}
+
+fn parse_devices(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|l| l.strip_prefix("Device ")?.split_once(' '))
+        .map(|(a, n)| (a.to_string(), n.to_string()))
+        .collect()
+}
+
+/// Pair without a PIN, trust and connect. Devices that need a PIN will fail. Blocks.
+pub fn bluetooth_connect(address: &str) -> bool {
+    let _ = output(
+        "bluetoothctl",
+        &[
+            "--agent",
+            "NoInputNoOutput",
+            "--timeout",
+            "20",
+            "pair",
+            address,
+        ],
+    );
+    let _ = output("bluetoothctl", &["trust", address]);
+    output("bluetoothctl", &["--timeout", "20", "connect", address]).is_some()
+}
+
+/// Mount the first microSD partition and return where it is. Blocks.
+pub fn mount_sd() -> Option<PathBuf> {
+    let device = ["/dev/mmcblk0p1", "/dev/mmcblk0"]
+        .into_iter()
+        .find(|d| Path::new(d).exists())?;
+    // Already mounted?
+    let mounts = std::fs::read_to_string("/proc/mounts").ok()?;
+    if let Some(dir) = mount_point(&mounts, device) {
+        return Some(dir);
+    }
+    output(
+        "udisksctl",
+        &["mount", "--no-user-interaction", "-b", device],
+    )?;
+    mount_point(&std::fs::read_to_string("/proc/mounts").ok()?, device)
+}
+
+fn mount_point(mounts: &str, device: &str) -> Option<PathBuf> {
+    mounts.lines().find_map(|l| {
+        let mut f = l.split(' ');
+        (f.next()? == device).then(|| f.next().map(|d| PathBuf::from(d.replace("\\040", " "))))?
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn parses_tool_output() {
+        assert_eq!(super::parse_volume("Volume: 0.45 [MUTED]\n"), Some(45));
+        assert_eq!(
+            super::parse_devices("Device AA:BB My Buds\nnoise\n"),
+            [("AA:BB".into(), "My Buds".into())]
+        );
+        let m = "/dev/mmcblk0p1 /run/media/u/MY\\040SD vfat rw 0 0\n";
+        assert_eq!(
+            super::mount_point(m, "/dev/mmcblk0p1"),
+            Some("/run/media/u/MY SD".into())
+        );
+    }
+
     #[test]
     fn lists_each_network_once() {
         assert_eq!(super::names("A\nHome\\:5G\n\nA\n"), ["A", "Home:5G"]);

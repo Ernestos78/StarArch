@@ -14,6 +14,7 @@ component FilesView inherits Rectangle {
     // -2 closed, -1 new folder, otherwise the row being renamed.
     property <int> naming: -2;
     callback create(string);
+    callback sd-card;
     callback rename(int, string);
     callback open(int);
     callback up;
@@ -27,6 +28,7 @@ component FilesView inherits Rectangle {
     HorizontalLayout {
         y: 140px; height: 72px; padding-left: 24px; padding-right: 24px; spacing: 12px;
         Button { label: "Înapoi"; tapped => { root.selected = -1; root.up(); } }
+        Button { label: "Card SD"; tapped => { root.selected = -1; root.sd-card(); } }
         Button { label: "Dosar nou"; tapped => { root.selected = -1; root.naming = -1; } }
         Button { label: "Lipește"; enabled: root.can-paste; tapped => { root.paste(); } }
     }
@@ -124,6 +126,7 @@ export component FilesWindow inherits Window {
     callback wallpaper(int);
     callback create-folder(string);
     callback refresh-list;
+    callback open-sd;
     callback rename-file(int, string);
 
     Backdrop { index: root.background-index; picture: root.picture; }
@@ -139,6 +142,7 @@ export component FilesWindow inherits Window {
         delete(i) => { root.delete-file(i); }
         wallpaper(i) => { root.wallpaper(i); }
         create(name) => { root.create-folder(name); }
+        sd-card => { root.open-sd(); }
         rename(i, name) => { root.rename-file(i, name); }
     }
 }

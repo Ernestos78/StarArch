@@ -9,5 +9,6 @@ install -Dm755 stararch-doctor /usr/local/sbin/stararch-doctor
 for f in *.desktop; do
 	install -Dm644 "$f" "/usr/local/share/applications/$f"
 done
+echo "For notifications and microSD: sudo pacman -S mako libnotify udisks2"
 echo "Installed. Try it with: sudo stararch-ui shell"
 echo "Back to Phosh with:     sudo stararch-ui phosh"

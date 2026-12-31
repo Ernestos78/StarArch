@@ -13,6 +13,12 @@ component SettingsView inherits Rectangle {
     callback set-brightness(int);
     callback toggle-wifi;
     callback open-networks;
+    in property <int> volume: -1;
+    in property <bool> bt-present;
+    in property <bool> bt-on;
+    callback set-volume(int);
+    callback toggle-bluetooth;
+    callback open-bluetooth;
 
     VerticalLayout {
         padding: 32px;
@@ -59,6 +65,33 @@ component SettingsView inherits Rectangle {
             Text { x: parent.width - self.width - 28px; y: 36px; text: root.battery < 0 ? "--" : root.battery + "%"; color: Theme.text; font-size: 40px; font-weight: 700; }
         }
         Card {
+            height: 130px;
+            Text { x: 28px; y: 18px; text: "Sunet"; color: Theme.text; font-size: 26px; }
+            Text { x: parent.width - self.width - 28px; y: 18px; text: root.volume < 0 ? "indisponibil" : root.volume + "%"; color: Theme.dim; font-size: 24px; }
+            Rectangle {
+                x: 28px; y: 74px; width: parent.width - 56px; height: 36px; border-radius: 18px; background: Theme.line;
+                Rectangle { x: 0; width: parent.width * max(0, root.volume) / 100; border-radius: 18px; background: Theme.accent; }
+                TouchArea {
+                    enabled: root.volume >= 0;
+                    function pick() { root.set-volume(clamp(round(self.mouse-x / self.width * 100), 0, 100)); }
+                    clicked => { self.pick(); }
+                    moved => { if self.pressed { self.pick(); } }
+                }
+            }
+        }
+        Card {
+            height: 120px;
+            TouchArea { x: 0; width: parent.width - 150px; clicked => { root.open-bluetooth(); } }
+            Text { x: 28px; y: 24px; text: "Bluetooth  ›"; color: Theme.text; font-size: 26px; }
+            Text { x: 28px; y: 66px; text: !root.bt-present ? "Indisponibil" : root.bt-on ? "Pornit" : "Oprit"; color: Theme.dim; font-size: 22px; }
+            Rectangle {
+                x: parent.width - self.width - 28px; y: 36px; width: 92px; height: 48px;
+                border-radius: 24px; background: root.bt-on ? Theme.accent : Theme.line;
+                Rectangle { x: root.bt-on ? 48px : 4px; y: 4px; width: 40px; height: 40px; border-radius: 20px; background: white; }
+                TouchArea { enabled: root.bt-present; clicked => { root.toggle-bluetooth(); } }
+            }
+        }
+        Card {
             height: 190px;
             Text { x: 28px; y: 24px; text: "Fundal"; color: Theme.text; font-size: 26px; }
             Text { x: parent.width - self.width - 28px; y: 28px; text: "Poza: Fișiere → ⋮ → Fundal"; color: Theme.dim; font-size: 19px; }
@@ -99,6 +132,16 @@ export component SettingsWindow inherits Window {
     in property <string> wifi-message;
     property <bool> listing;
     property <string> chosen;
+    in property <int> volume: -1;
+    in property <bool> bt-present;
+    in property <bool> bt-on;
+    in property <[string]> bt-devices;
+    in property <string> bt-message;
+    property <bool> bt-listing;
+    callback set-volume(int);
+    callback toggle-bluetooth;
+    callback scan-bluetooth;
+    callback connect-bluetooth(int);
 
     Backdrop { index: root.background-index; picture: root.picture; }
     SettingsView {
@@ -111,6 +154,12 @@ export component SettingsWindow inherits Window {
         pick-background(i) => { root.pick-background(i); }
         set-brightness(v) => { root.set-brightness(v); }
         toggle-wifi => { root.toggle-wifi(); }
+        volume: root.volume;
+        bt-present: root.bt-present;
+        bt-on: root.bt-on;
+        set-volume(v) => { root.set-volume(v); }
+        toggle-bluetooth => { root.toggle-bluetooth(); }
+        open-bluetooth => { root.bt-listing = true; root.scan-bluetooth(); }
         open-networks => { root.listing = true; root.chosen = ""; root.scan(); }
     }
 
@@ -141,6 +190,23 @@ export component SettingsWindow inherits Window {
                     Button { label: "Înapoi"; tapped => { root.chosen = ""; } }
                     Button { label: "Conectează"; primary: true; tapped => { root.connect(root.chosen, password.text); root.chosen = ""; } }
                 }
+            }
+        }
+    }
+
+    if root.bt-listing: Rectangle {
+        background: #0b0a1f;
+        TouchArea { }
+        Text { x: 32px; y: 32px; text: "Bluetooth"; color: Theme.text; font-size: 44px; font-weight: 700; }
+        Text { x: 32px; y: 100px; text: root.bt-message; color: Theme.dim; font-size: 22px; }
+        Button { x: parent.width - 184px; y: 36px; width: 160px; label: "Închide"; tapped => { root.bt-listing = false; } }
+        Flickable {
+            y: 150px; height: parent.height - 150px;
+            viewport-height: root.bt-devices.length * 100px;
+            for name[i] in root.bt-devices: Card {
+                x: 24px; y: i * 100px; width: root.width - 48px; height: 90px;
+                Text { x: 28px; width: parent.width - 56px; text: name; color: Theme.text; font-size: 28px; overflow: elide; vertical-alignment: center; }
+                TouchArea { clicked => { root.connect-bluetooth(i); } }
             }
         }
     }
