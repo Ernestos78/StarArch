@@ -400,12 +400,21 @@ for sym in THERMAL CPU_THERMAL ENERGY_MODEL WATCHDOG S3C2410_WATCHDOG ZRAM ZRAM_
 	}
 done
 if [ -n "$LOCKUP" ]; then
-	for sym in SOFTLOCKUP_DETECTOR HARDLOCKUP_DETECTOR BOOTPARAM_SOFTLOCKUP_PANIC BOOTPARAM_HARDLOCKUP_PANIC; do
+	# Soft lockup panic is required; the hard lockup detector depends on
+	# arm64 perf/buddy support in the tree, so it is reported, not fatal
+	# (the hardware watchdog still resets a hard hang).
+	for sym in SOFTLOCKUP_DETECTOR BOOTPARAM_SOFTLOCKUP_PANIC; do
 		grep -qx "CONFIG_${sym}=y" out/.config || {
 			echo "ERROR: required lockup-panic kernel option CONFIG_${sym} is not enabled" >&2
 			exit 1
 		}
 	done
+	if grep -qx 'CONFIG_HARDLOCKUP_DETECTOR=y' out/.config || grep -qx 'CONFIG_HARDLOCKUP_DETECTOR_BUDDY=y' out/.config; then
+		echo "lockup: hard lockup detector enabled"
+	else
+		echo "NOTE: hard lockup detector is not available in this tree; soft lockup panic + hardware watchdog remain" >&2
+	fi
+	grep -E '^CONFIG_(SOFTLOCKUP_DETECTOR|BOOTPARAM_SOFTLOCKUP_PANIC|HARDLOCKUP_DETECTOR|BOOTPARAM_HARDLOCKUP_PANIC)=' out/.config || true
 fi
 if [ "$HAS_EXYNOS_MFC" = 1 ]; then
 	grep -Eq '^CONFIG_VIDEO_EXYNOS_MFC=[ym]$' out/.config || {

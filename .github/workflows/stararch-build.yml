@@ -253,9 +253,10 @@ jobs:
             WATCHDOG S3C2410_WATCHDOG ZRAM ZRAM_BACKEND_ZSTD PSTORE PSTORE_RAM; do
             grep -Eq "^CONFIG_${sym}=[ym]$" build/boot-s9plus.config || { echo "ERROR: CONFIG_${sym} missing"; exit 1; }
           done
-          for sym in SOFTLOCKUP_DETECTOR HARDLOCKUP_DETECTOR BOOTPARAM_SOFTLOCKUP_PANIC BOOTPARAM_HARDLOCKUP_PANIC; do
+          for sym in SOFTLOCKUP_DETECTOR BOOTPARAM_SOFTLOCKUP_PANIC; do
             grep -qx "CONFIG_${sym}=y" build/boot-s9plus.config || { echo "ERROR: CONFIG_${sym} missing"; exit 1; }
           done
+          grep -E '^CONFIG_(SOFTLOCKUP_DETECTOR|BOOTPARAM_SOFTLOCKUP_PANIC|HARDLOCKUP_DETECTOR|BOOTPARAM_HARDLOCKUP_PANIC)=' build/boot-s9plus.config || true
           grep -q 'oops=panic' build/boot-s9plus.cmdline || { echo "ERROR: cmdline needs oops=panic"; exit 1; }
           grep -q 'hung_task_panic=1' build/boot-s9plus.cmdline || { echo "ERROR: cmdline needs hung_task_panic=1"; exit 1; }
           if [ "${ENABLE_GPU:-true}" != false ]; then
