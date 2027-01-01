@@ -40,7 +40,9 @@ FALLBACK=boot
 DTS_FLAGS=()
 EXTRA=
 UFS=1 ACPM= CPUFREQ= GPU= DECON= WLAN= SENSORS= PMDEBUG= LOCKUP=
-# REF_OVERRIDE may come from the environment or --ref; do not clear it here.
+# REF_OVERRIDE may come from the environment or --ref. Keep the environment
+# value, but define it so 'set -u' does not fail when neither is given.
+REF_OVERRIDE=${REF_OVERRIDE:-}
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--device) DEVICE=$2; shift ;;
