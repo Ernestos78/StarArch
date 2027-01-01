@@ -1,8 +1,24 @@
 /* StarArch Phosh theme (GTK 3), loaded by Phosh from ~/.config/gtk-3.0/gtk.css.
- * Palette: deep black panels, Arch blue accent (#1793d1), light text.
- * Only colours, radii and touch sizes are changed. No layout rules, so a
- * selector that Phosh renames in another release cannot hide interface parts.
- * Not verified on the phone yet; reset with: stararch-phosh-ctl theme-reset */
+ *
+ * Palette: flat black AMOLED surfaces, Arch blue accent (#1793d1), light text.
+ * Phosh draws its shell with its own colour variables (@phosh_*). Overriding
+ * them recolours the top panel, quick settings, notification cards, status
+ * pages and lockscreen together, so nothing depends on fragile widget paths.
+ * Only touch sizes are adjusted; layout is left to Phosh.
+ * Reset with: stararch-phosh-ctl theme-reset */
+@define-color phosh_fg_color #eceef4;
+@define-color phosh_bg_color #000000;
+@define-color phosh_borders_color #262b3a;
+@define-color phosh_notification_bg_color #151821;
+@define-color phosh_action_bg_color #1d2230;
+@define-color phosh_activity_bg_color #151821;
+@define-color phosh_button_bg_color #171b26;
+@define-color phosh_button_hover_bg_color #202639;
+@define-color phosh_button_active_bg_color #2a3147;
+@define-color phosh_emergency_button_bg_color #d0342c;
+@define-color phosh_emergency_button_fg_color #ffffff;
+
+/* Arch blue accent: GTK widgets and Phosh quick settings (:checked). */
 @define-color theme_selected_bg_color #1793d1;
 @define-color theme_selected_fg_color #ffffff;
 @define-color accent_bg_color #1793d1;
@@ -12,44 +28,22 @@
 @define-color theme_bg_color #0b0d12;
 @define-color theme_base_color #151821;
 @define-color theme_text_color #eceef4;
-@define-color phosh_notification_bg_color #151821;
 
-/* Shell surfaces: flat black on the AMOLED panel (no blur, no shadow). */
-phosh-top-panel,
-phosh-home,
-phosh-lockscreen {
-  background-color: #000000;
-  color: #eceef4;
-}
-phosh-settings,
-phosh-app-grid {
+/* Black background layers of the Phosh surfaces (AMOLED friendly). */
+phosh-top-panel-bg,
+phosh-lockscreen-bg,
+phosh-settings-menu,
+widget.phosh-settings-menu > scrolledwindow {
   background-color: #000000;
 }
 
 /* Touch targets: 2x scaling is on, so these stay finger sized. */
 phosh-quick-setting {
-  border-radius: 16px;
-  min-height: 44px;
+  min-height: 48px;
 }
-phosh-quick-setting button {
-  border-radius: 16px;
+.phosh-topbar-button {
+  border-radius: 999px;
 }
-phosh-app-grid-button button {
-  border-radius: 18px;
-}
-phosh-app-grid entry {
-  background-color: #151821;
-  border-radius: 14px;
-}
-phosh-notification-banner {
-  background-color: #151821;
-  border-radius: 16px;
-}
-phosh-notification-banner button {
-  border-radius: 12px;
-}
-
-/* Sliders and switches are easier to grab when finger sized. */
 scale slider {
   min-width: 28px;
   min-height: 28px;
@@ -58,9 +52,8 @@ switch {
   border-radius: 999px;
 }
 
-/* Lockscreen text stays readable on the wallpaper. */
-phosh-lockscreen .wall-clock,
-phosh-lockscreen .lockscreen-clock,
-phosh-lockscreen .lockscreen-date {
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+/* Lockscreen clock stays readable on any wallpaper. */
+#phosh-lockscreen-clock,
+#phosh-lockscreen-date {
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
 }

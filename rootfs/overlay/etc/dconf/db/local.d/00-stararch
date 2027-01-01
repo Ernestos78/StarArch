@@ -4,8 +4,10 @@ picture-uri-dark='file:///usr/share/backgrounds/stararch.svg'
 picture-options='zoom'
 
 [org/gnome/desktop/screensaver]
-picture-uri='file:///usr/share/backgrounds/stararch.svg'
-picture-uri-dark='file:///usr/share/backgrounds/stararch.svg'
+picture-uri='file:///usr/share/backgrounds/stararch-lockscreen.svg'
+picture-uri-dark='file:///usr/share/backgrounds/stararch-lockscreen.svg'
+lock-enabled=true
+lock-delay=0
 
 [org/gnome/desktop/interface]
 scaling-factor=uint32 2
@@ -16,6 +18,7 @@ accent-color='blue'
 clock-format='24h'
 clock-show-date=true
 clock-show-weekday=false
+show-battery-percentage=true
 gtk-dialogs-use-header=true
 font-antialiasing='grayscale'
 font-hinting='slight'
@@ -36,9 +39,14 @@ remember-recent-files=true
 event-sounds=true
 input-feedback-sounds=false
 
+# Phosh uses the on-screen keyboard; keep it enabled for all touch apps.
+[org/gnome/desktop/a11y/applications]
+screen-keyboard-enabled=true
+
 # Phosh handles the power button and screen blanking itself. Stop the GNOME
 # settings daemon from trying to suspend, because suspend is not enabled.
 [org/gnome/settings-daemon/plugins/power]
+idle-dim=true
 sleep-inactive-ac-type='nothing'
 sleep-inactive-battery-type='nothing'
 power-button-action='nothing'
@@ -48,3 +56,11 @@ power-button-action='nothing'
 edge-tiling=false
 dynamic-workspaces=false
 attach-modal-dialogs=false
+
+# StarArch Phosh defaults (schema sm.puri.phosh, path /sm/puri/phosh/).
+# Favorites: Files, Console, browser, Settings, Mobile Settings (missing apps
+# are ignored by Phosh). App filter off: show every installed app in the grid,
+# including desktop apps such as Firefox.
+[sm/puri/phosh]
+favorites=['org.gnome.Nautilus.desktop', 'org.gnome.Console.desktop', 'org.gnome.Epiphany.desktop', 'firefox.desktop', 'org.gnome.Settings.desktop', 'mobi.phosh.MobileSettings.desktop']
+app-filter-mode=['off']

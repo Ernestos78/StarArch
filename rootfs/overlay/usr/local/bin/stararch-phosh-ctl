@@ -32,6 +32,25 @@ status() {
 		echo "scaling: $(gsettings get org.gnome.desktop.interface scaling-factor 2>/dev/null || echo '?')"
 		echo "color-scheme: $(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null || echo '?')"
 	fi
+	# short device summary (read-only)
+	maxc=""
+	for z in /sys/class/thermal/thermal_zone*/temp; do
+		[ -r "$z" ] || continue
+		t=$(cat "$z" 2>/dev/null || true)
+		case "$t" in ''|*[!0-9-]*) continue ;; esac
+		c=$((t / 1000))
+		if [ -z "$maxc" ] || [ "$c" -gt "$maxc" ]; then maxc=$c; fi
+	done
+	[ -n "$maxc" ] && echo "max temperature: ${maxc}C"
+	for g in /sys/class/devfreq/*.gpu /sys/class/devfreq/*gpu* /sys/class/devfreq/*.mali; do
+		[ -d "$g" ] && echo "GPU governor: $(cat "$g/governor" 2>/dev/null || echo '?')"
+	done
+	for b in /sys/class/power_supply/*; do
+		[ "$(cat "$b/type" 2>/dev/null || true)" = Battery ] || continue
+		echo "battery: $(cat "$b/capacity" 2>/dev/null || echo '?')% $(cat "$b/status" 2>/dev/null || true)"
+		break
+	done
+	echo "wlan0: $(cat /sys/class/net/wlan0/operstate 2>/dev/null || echo absent)"
 	if [ -e /var/lib/stararch/session.log ]; then
 		echo "last session log:"
 		tail -n 5 /var/lib/stararch/session.log 2>/dev/null || true

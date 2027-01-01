@@ -15,6 +15,10 @@ export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=Phosh:GNOME
 export XDG_SESSION_DESKTOP=phosh
 export MOZ_ENABLE_WAYLAND=1
+# GTK 4 apps use OpenGL ES on Panfrost; Vulkan is disabled on StarArch.
+export GSK_RENDERER=gl
+case ":$PATH:" in *":/usr/local/bin:"*) ;; *) PATH="/usr/local/bin:/usr/local/sbin:$PATH"; export PATH ;; esac
+[ -n "${XDG_RUNTIME_DIR:-}" ] || export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 LOGFILE=/var/lib/stararch/session.log
 
 log() {
@@ -76,7 +80,7 @@ start_fallback() {
 		timeout 20 stararch-doctor --full > /var/lib/stararch/safe-mode.log 2>&1 || true
 	fi
 	if command -v weston >/dev/null 2>&1; then
-		weston --shell=desktop-shell.so --no-config 2>&1 | tee -a "$LOGFILE"
+		weston --no-config 2>&1 | tee -a "$LOGFILE"
 	else
 		log "weston is not installed; keeping a text console"
 		echo "StarArch safe mode: Phosh did not stay up." > /dev/console 2>/dev/null || true
