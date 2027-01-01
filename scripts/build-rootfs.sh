@@ -377,8 +377,12 @@ user = "stararch"
 CFG
 ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/display-manager.service"
 ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/graphical.target.wants/greetd.service"
-# StarArch Shell (Rust), built by CI. Default interface; Phosh stays installed
-# and stararch-start falls back to it if the session ends early.
+# StarArch colours for Phosh.
+install -d "$R/home/stararch/.config/gtk-3.0"
+install -m644 "$(dirname "$0")/../rootfs/phosh/gtk.css" "$R/home/stararch/.config/gtk-3.0/gtk.css"
+chroot "$R" chown -R stararch:stararch /home/stararch/.config
+
+# StarArch Shell (Rust), built by CI. Installed next to Phosh, not selected.
 if [ -n "${STARARCH_SHELL_DIR:-}" ]; then
 	echo "=== StarArch Shell ==="
 	mkdir -p "$R/tmp/shell"
@@ -389,9 +393,7 @@ if [ -n "${STARARCH_SHELL_DIR:-}" ]; then
 		libs=$(chroot "$R" ldd "/usr/local/bin/stararch-$b")
 		case "$libs" in *"not found"*) echo "ERROR: stararch-$b: $libs" >&2; exit 1 ;; esac
 	done
-	cp "$R/etc/greetd/config.toml" "$R/etc/greetd/config.toml.phosh-backup"
-	chroot "$R" stararch-ui shell
-	grep -q '^command = "/usr/local/bin/stararch-start"$' "$R/etc/greetd/config.toml"
+	# Phosh stays the default; the Rust shell is opt-in (sudo stararch-ui shell).
 	rm -rf "$R/tmp/shell"
 fi
 # Persistent journal: the log of a crash/reboot on battery survives the restart.

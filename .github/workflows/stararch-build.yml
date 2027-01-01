@@ -530,7 +530,7 @@ jobs:
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-gpu.service"
           test -x "$MNT/usr/local/sbin/stararch-rotate"
           test -x "$MNT/usr/local/bin/stararch-shell"
-          grep -q stararch-start "$MNT/etc/greetd/config.toml"
+          test -s "$MNT/home/stararch/.config/gtk-3.0/gtk.css"
           test -x "$MNT/usr/local/sbin/stararch-gpu"
           test -s "$MNT/etc/mpv/mpv.conf"
           test -s "$MNT/etc/sysctl.d/60-stararch.conf"
