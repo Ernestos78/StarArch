@@ -269,8 +269,16 @@ if [ -d "$ROOT/rootfs/overlay" ]; then
 	cp -a --no-preserve=ownership "$ROOT/rootfs/overlay/." "$R/"
 fi
 chmod 755 "$R/usr/local/sbin/"* 2>/dev/null || true
+chmod 755 "$R/usr/local/bin/"* 2>/dev/null || true
 mkdir -p "$R/etc/stararch"
 chroot "$R" usermod -aG audio,bluetooth,video,input,render stararch 2>/dev/null || true
+
+# StarArch Phosh theme: one master copy in /usr/share/stararch/phosh, installed
+# into the user's GTK config for first boot (stararch-phosh-ctl theme-reset can
+# restore it at any time).
+install -d "$R/home/stararch/.config/gtk-3.0" "$R/home/stararch/.config/gtk-4.0"
+install -m644 "$R/usr/share/stararch/phosh/gtk-3.0/gtk.css" "$R/home/stararch/.config/gtk-3.0/gtk.css"
+install -m644 "$R/usr/share/stararch/phosh/gtk-4.0/gtk.css" "$R/home/stararch/.config/gtk-4.0/gtk.css"
 
 echo "=== firmware: loaded from the phone's VENDOR partition at boot (no blobs in image) ==="
 mkdir -p "$R/usr/lib/firmware/brcm" "$R/vendor"
@@ -643,6 +651,12 @@ grep -q 'SystemMaxUse=100M' "$MNT/etc/systemd/journald.conf.d/50-stararch.conf" 
 [ -s "$MNT/etc/systemd/coredump.conf.d/60-stararch.conf" ] || { echo "missing coredump limits" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/etc/systemd/system.conf.d/60-stararch-watchdog.conf" ] || { echo "missing watchdog config" >&2; umount "$MNT"; exit 1; }
 grep -q 'scaling-factor=uint32 2' "$MNT/etc/dconf/db/local.d/00-stararch" || { echo "missing 2x scaling in dconf" >&2; umount "$MNT"; exit 1; }
+grep -q "color-scheme='prefer-dark'" "$MNT/etc/dconf/db/local.d/00-stararch" || { echo "missing dark colour scheme in dconf" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/usr/share/stararch/phosh/gtk-3.0/gtk.css" ] || { echo "missing StarArch Phosh GTK3 theme" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/usr/share/stararch/phosh/gtk-4.0/gtk.css" ] || { echo "missing StarArch Phosh GTK4 theme" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/home/stararch/.config/gtk-3.0/gtk.css" ] || { echo "GTK3 theme not installed in user config" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/home/stararch/.config/gtk-4.0/gtk.css" ] || { echo "GTK4 theme not installed in user config" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/gtk-3.0/settings.ini" ] || { echo "missing /etc/gtk-3.0/settings.ini" >&2; umount "$MNT"; exit 1; }
 if [ -e "$MNT/usr/lib/firmware/mfc_fw.bin" ]; then echo "ERROR: MFC firmware blob must not be in rootfs image" >&2; umount "$MNT"; exit 1; fi
 for bin in gnome-control-center gnome-software; do
 	if [ -x "$MNT/usr/bin/$bin" ]; then

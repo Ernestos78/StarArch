@@ -1,0 +1,66 @@
+/* StarArch Phosh theme (GTK 3), loaded by Phosh from ~/.config/gtk-3.0/gtk.css.
+ * Palette: deep black panels, Arch blue accent (#1793d1), light text.
+ * Only colours, radii and touch sizes are changed. No layout rules, so a
+ * selector that Phosh renames in another release cannot hide interface parts.
+ * Not verified on the phone yet; reset with: stararch-phosh-ctl theme-reset */
+@define-color theme_selected_bg_color #1793d1;
+@define-color theme_selected_fg_color #ffffff;
+@define-color accent_bg_color #1793d1;
+@define-color accent_fg_color #ffffff;
+@define-color accent_color #1793d1;
+@define-color theme_fg_color #eceef4;
+@define-color theme_bg_color #0b0d12;
+@define-color theme_base_color #151821;
+@define-color theme_text_color #eceef4;
+@define-color phosh_notification_bg_color #151821;
+
+/* Shell surfaces: flat black on the AMOLED panel (no blur, no shadow). */
+phosh-top-panel,
+phosh-home,
+phosh-lockscreen {
+  background-color: #000000;
+  color: #eceef4;
+}
+phosh-settings,
+phosh-app-grid {
+  background-color: #000000;
+}
+
+/* Touch targets: 2x scaling is on, so these stay finger sized. */
+phosh-quick-setting {
+  border-radius: 16px;
+  min-height: 44px;
+}
+phosh-quick-setting button {
+  border-radius: 16px;
+}
+phosh-app-grid-button button {
+  border-radius: 18px;
+}
+phosh-app-grid entry {
+  background-color: #151821;
+  border-radius: 14px;
+}
+phosh-notification-banner {
+  background-color: #151821;
+  border-radius: 16px;
+}
+phosh-notification-banner button {
+  border-radius: 12px;
+}
+
+/* Sliders and switches are easier to grab when finger sized. */
+scale slider {
+  min-width: 28px;
+  min-height: 28px;
+}
+switch {
+  border-radius: 999px;
+}
+
+/* Lockscreen text stays readable on the wallpaper. */
+phosh-lockscreen .wall-clock,
+phosh-lockscreen .lockscreen-clock,
+phosh-lockscreen .lockscreen-date {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}

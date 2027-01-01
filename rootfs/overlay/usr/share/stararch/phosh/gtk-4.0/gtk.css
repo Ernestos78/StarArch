@@ -1,0 +1,11 @@
+/* StarArch colours for GTK 4 / libadwaita apps.
+ * Loaded from ~/.config/gtk-4.0/gtk.css. Only the accent colours are set:
+ * window and card backgrounds stay with the libadwaita colour scheme, so
+ * both dark and light mode keep working.
+ * Reset with: stararch-phosh-ctl theme-reset */
+@define-color accent_bg_color #1793d1;
+@define-color accent_fg_color #ffffff;
+@define-color accent_color #1793d1;
+@define-color destructive_bg_color #c01c28;
+@define-color destructive_fg_color #ffffff;
+@define-color destructive_color #e01b24;
