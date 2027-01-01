@@ -438,7 +438,7 @@ ln -sf /usr/lib/systemd/system/serial-getty@.service "$R/etc/systemd/system/gett
 # audio + Bluetooth + microSD at boot (audio first, then the controller, then BlueZ)
 for u in ztoscirrusaudio.service zrn-bluetooth.service zrn-bluetooth-addr.service stararch-sdcard.service \
 	stararch-thermal.service stararch-battery-guard.service stararch-sensors.service \
-	stararch-gpu.service; do
+	stararch-gpu.service stararch-health.service stararch-boot-ok.service; do
 	if [ -f "$R/etc/systemd/system/$u" ]; then
 		ln -sf "/etc/systemd/system/$u" "$R/etc/systemd/system/multi-user.target.wants/$u"
 	fi
@@ -646,6 +646,12 @@ grep -q 'by-partlabel/VENDOR' "$MNT/etc/fstab" || { echo "VENDOR mount missing f
 [ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-thermal.service" ] || { echo "stararch-thermal.service not enabled" >&2; umount "$MNT"; exit 1; }
 [ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-gpu.service" ] || { echo "stararch-gpu.service not enabled" >&2; umount "$MNT"; exit 1; }
 [ -x "$MNT/usr/local/sbin/stararch-gpu" ] || { echo "missing stararch-gpu" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/usr/local/sbin/stararch-health" ] || { echo "missing stararch-health" >&2; umount "$MNT"; exit 1; }
+[ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-health.service" ] || { echo "stararch-health.service not enabled" >&2; umount "$MNT"; exit 1; }
+[ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-boot-ok.service" ] || { echo "stararch-boot-ok.service not enabled" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/systemd/system/NetworkManager.service.d/20-stararch-restart.conf" ] || { echo "missing NetworkManager restart drop-in" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/systemd/system/bluetooth.service.d/20-stararch-restart.conf" ] || { echo "missing bluetooth restart drop-in" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/systemd/user/pipewire.service.d/10-stararch-restart.conf" ] || { echo "missing pipewire restart drop-in" >&2; umount "$MNT"; exit 1; }
 [ -x "$MNT/usr/local/sbin/stararch-rotate" ] || { echo "missing stararch-rotate" >&2; umount "$MNT"; exit 1; }
 [ -x "$MNT/usr/local/bin/stararch-phosh-session" ] || { echo "missing stararch-phosh-session" >&2; umount "$MNT"; exit 1; }
 [ -x "$MNT/usr/local/bin/stararch-phosh-ctl" ] || { echo "missing stararch-phosh-ctl" >&2; umount "$MNT"; exit 1; }

@@ -101,6 +101,22 @@ echo "=== Battery ==="
 		echo "$(basename "$b"): $(cat "$b/capacity" 2>/dev/null)% $(cat "$b/status" 2>/dev/null || true) limit=$(cat "$b/charge_control_end_threshold" 2>/dev/null || echo n/a)"
 	done
 	echo
+echo "=== Phosh / session ==="
+	pgrep -x phoc >/dev/null 2>&1 && echo "phoc: running" || echo "phoc: not running"
+	pgrep -x phosh >/dev/null 2>&1 && echo "phosh: running" || echo "phosh: not running"
+	for f in /home/stararch/.config/gtk-3.0/gtk.css /home/stararch/.config/gtk-4.0/gtk.css /usr/share/stararch/phosh/gtk-3.0/gtk.css; do
+		[ -s "$f" ] && echo "theme: $f" || echo "theme missing: $f"
+	done
+	echo "rotation: $(cat /var/lib/stararch/rotation 2>/dev/null || echo portrait)"
+	if [ -e /run/stararch/safe-mode ]; then echo "safe mode: ON"; else echo "safe mode: off"; fi
+	tail -n 5 /var/lib/stararch/session.log 2>/dev/null || true
+echo
+echo "=== Watchdog / health ==="
+	echo "stararch-health: $(systemctl is-active stararch-health 2>/dev/null || echo inactive)"
+	grep -E 'RuntimeWatchdogSec|ShutdownWatchdogSec' /etc/systemd/system.conf.d/60-stararch-watchdog.conf 2>/dev/null || true
+	echo "boot guard counter: $(cat /var/lib/stararch/boot-attempts 2>/dev/null || echo 'none (last boot completed)')"
+	grep -E 'Storage|SystemMaxUse|RuntimeMaxUse' /etc/systemd/journald.conf.d/50-stararch.conf 2>/dev/null | tr '\n' ' ' || true
+echo
 echo "=== Wi-Fi / Bluetooth ==="
 	echo "wlan0: $(cat /sys/class/net/wlan0/operstate 2>/dev/null || echo absent) brcmfmac: $(grep -c brcmfmac /proc/modules 2>/dev/null || echo 0)"
 	command -v nmcli >/dev/null 2>&1 && nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status 2>/dev/null || true
@@ -220,6 +236,9 @@ check "systemd-oomd active"          'systemctl is-active --quiet systemd-oomd'
 check "fstrim timer"                 'systemctl is-active --quiet fstrim.timer'
 check "stararch-thermal active"      'systemctl is-active --quiet stararch-thermal'
 check "stararch-battery-guard active" 'systemctl is-active --quiet stararch-battery-guard'
+check "stararch-health active"     'systemctl is-active --quiet stararch-health'
+check "StarArch Phosh session"     'test -x /usr/local/bin/stararch-phosh-session'
+check "StarArch Phosh theme"       'test -s /home/stararch/.config/gtk-3.0/gtk.css'
 echo "Charger type: $(cat /sys/bus/i2c/drivers/s9p-max77705-muic/*/charger_type 2>/dev/null || echo unknown)"
 for b in /sys/class/power_supply/*; do
     echo "-- $b"; grep -E 'STATUS|CAPACITY=|TEMP=|CURRENT|VOLTAGE_NOW' "$b/uevent" 2>/dev/null || true

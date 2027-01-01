@@ -1,6 +1,7 @@
 [Unit]
 Description=StarArch battery guard (80% charge limit, 5% safe shutdown)
-After=multi-user.target
+After=local-fs.target
+Before=greetd.service
 ConditionPathExists=/sys/class/power_supply
 
 [Service]

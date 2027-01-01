@@ -1,6 +1,7 @@
 [Unit]
 Description=StarArch thermal guard (throttle 75C, warn 85C, poweroff 95C)
-After=multi-user.target
+After=local-fs.target
+Before=greetd.service
 ConditionPathExists=/sys/class/thermal
 
 [Service]

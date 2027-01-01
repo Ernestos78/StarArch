@@ -1,0 +1,17 @@
+[Unit]
+Description=StarArch health guard (GPU/CPU governor, zram, failed core units)
+ConditionPathExists=/usr/local/sbin/stararch-health
+After=local-fs.target
+Before=greetd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/stararch-health
+Restart=always
+RestartSec=5
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target

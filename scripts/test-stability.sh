@@ -85,6 +85,26 @@ if grep -q 'zram' "${ROOT}/proc/swaps" 2>/dev/null; then
 else
 	warn "zram not active"
 fi
+if [ -r "${ROOT}/sys/block/zram0/comp_algorithm" ]; then
+	alg=$(cat "${ROOT}/sys/block/zram0/comp_algorithm" 2>/dev/null || true)
+	case "$alg" in
+		*"[zstd]"*) ok "zram algorithm zstd" ;;
+		*) warn "zram algorithm: ${alg:-unknown} (expected [zstd])" ;;
+	esac
+fi
+echo "=== StarArch guards / Phosh session ==="
+if command -v systemctl >/dev/null 2>&1; then
+	for s in stararch-thermal stararch-battery-guard stararch-health; do
+		if systemctl is-active --quiet "$s" 2>/dev/null; then ok "$s active"; else warn "$s not active"; fi
+	done
+fi
+if [ -e "${ROOT}/run/stararch/safe-mode" ]; then
+	warn "safe mode flag is set (fallback desktop on next session start)"
+else
+	ok "no safe mode flag"
+fi
+if [ -x /usr/local/bin/stararch-phosh-session ]; then ok "StarArch Phosh session wrapper present"; else warn "StarArch Phosh session wrapper missing"; fi
+if [ -s /home/stararch/.config/gtk-3.0/gtk.css ]; then ok "StarArch Phosh theme installed"; else warn "StarArch Phosh theme missing"; fi
 echo "=== systemd-oomd / failed units ==="
 if command -v systemctl >/dev/null 2>&1; then
 	if systemctl is-active --quiet systemd-oomd 2>/dev/null; then ok "systemd-oomd active"; else warn "systemd-oomd not active"; fi

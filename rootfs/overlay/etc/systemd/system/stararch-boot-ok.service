@@ -1,0 +1,11 @@
+[Unit]
+Description=StarArch boot guard: mark this boot as successful
+After=local-fs.target
+ConditionPathExists=/var/lib/stararch/boot-attempts
+
+[Service]
+Type=oneshot
+ExecStart=/bin/rm -f /var/lib/stararch/boot-attempts
+
+[Install]
+WantedBy=multi-user.target

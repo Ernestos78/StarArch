@@ -197,6 +197,26 @@ fi
 # print marker for logs
 log "/etc/stararch-release: $(head -n 3 /newroot/etc/stararch-release 2>/dev/null | tr '\n' ';')"
 
+# --- boot guard: count boots that never reached userspace --------------------
+# Every hand-off to systemd increments /var/lib/stararch/boot-attempts.
+# stararch-boot-ok.service removes the file once multi-user.target is reached.
+# Three failed boots in a row switch this boot to safe mode: the Phosh
+# session wrapper then starts the Weston diagnostic desktop instead of Phosh.
+# The marker lives in /run (tmpfs), which is moved to the new root below.
+mkdir -p /newroot/var/lib/stararch /run/stararch 2>/dev/null || true
+attempts=$(cat /newroot/var/lib/stararch/boot-attempts 2>/dev/null || echo 0)
+case "$attempts" in ''|*[!0-9]*) attempts=0 ;; esac
+attempts=$((attempts + 1))
+if [ "$attempts" -ge 3 ]; then
+	log "BOOT GUARD: $attempts failed boots in a row; enabling safe mode"
+	echo 0 > /newroot/var/lib/stararch/boot-attempts 2>/dev/null || true
+	: > /run/stararch/safe-mode 2>/dev/null || true
+else
+	echo "$attempts" > /newroot/var/lib/stararch/boot-attempts 2>/dev/null || true
+	log "BOOT GUARD: boot attempt $attempts of 3"
+fi
+sync 2>/dev/null || true
+
 # --- VENDOR partition: firmware source, read-only, optional -------------------
 # StarArch ships no firmware blobs. Wi-Fi, Bluetooth and ABOX DSP firmware is
 # read from the phone's own stock VENDOR partition. If VENDOR is missing, boot
