@@ -41,12 +41,19 @@ apply_cap() {
 }
 
 restore_cap() {
+	# Respect the optional brown-out cap in /etc/default/stararch-power.
+	user_cap=""
+	[ -r /etc/default/stararch-power ] && . /etc/default/stararch-power
+	user_cap="${STARARCH_CPU_MAX_KHZ:-}"
+	case "$user_cap" in ''|*[!0-9]*) user_cap="" ;; esac
 	for p in /sys/devices/system/cpu/cpufreq/policy*; do
 		[ -d "$p" ] || continue
 		[ -w "$p/scaling_max_freq" ] || continue
 		hw=$(cat "$p/cpuinfo_max_freq" 2>/dev/null || echo 0)
 		case "$hw" in ''|*[!0-9]*) continue ;; esac
-		[ "$hw" -gt 0 ] && echo "$hw" > "$p/scaling_max_freq" 2>/dev/null || true
+		target="$hw"
+		if [ -n "$user_cap" ] && [ "$user_cap" -lt "$hw" ]; then target="$user_cap"; fi
+		[ "$target" -gt 0 ] && echo "$target" > "$p/scaling_max_freq" 2>/dev/null || true
 	done
 	CAPPED=0
 }

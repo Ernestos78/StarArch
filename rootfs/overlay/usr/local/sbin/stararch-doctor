@@ -117,6 +117,20 @@ echo "=== Watchdog / health ==="
 	echo "boot guard counter: $(cat /var/lib/stararch/boot-attempts 2>/dev/null || echo 'none (last boot completed)')"
 	grep -E 'Storage|SystemMaxUse|RuntimeMaxUse' /etc/systemd/journald.conf.d/50-stararch.conf 2>/dev/null | tr '\n' ' ' || true
 echo
+echo "=== Boot ==="
+	if command -v systemd-analyze >/dev/null 2>&1; then
+		systemd-analyze time 2>/dev/null || true
+	fi
+	if command -v journalctl >/dev/null 2>&1; then
+		prev=$(journalctl -b -1 -p err --no-pager 2>/dev/null | tail -n 8 || true)
+		if [ -n "$prev" ]; then
+			echo "previous boot, error priority:"
+			printf '%s\n' "$prev"
+		else
+			echo "previous boot: no error-priority journal entries"
+		fi
+	fi
+echo
 echo "=== Wi-Fi / Bluetooth ==="
 	echo "wlan0: $(cat /sys/class/net/wlan0/operstate 2>/dev/null || echo absent) brcmfmac: $(grep -c brcmfmac /proc/modules 2>/dev/null || echo 0)"
 	command -v nmcli >/dev/null 2>&1 && nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status 2>/dev/null || true
