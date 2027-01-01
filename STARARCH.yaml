@@ -360,7 +360,7 @@ kernel:
       state: configured_unverified; journald_100M_runtime_32M; coredump_256M; systemd_watchdog_60s; oomd_limits; Protect_Phosh_OOM; zram_zstd_50pct; swappiness_180; min_free_kbytes_32768; dirty_writeback_16M_64M; watermark_scale_factor_125; UFS_mq-deadline; DefaultDeviceTimeoutSec_20s; growfs_timeout_600s; fstrim_weekly; noatime; NetworkManager_connectivity_off
       validation: systemctl --failed = 0; scripts/test-stability.sh --full
     - name: stability_guard_and_recovery
-      health_guard: stararch-health.service_every_30s; restores_GPU_simple_ondemand_CPU_schedutil_zram_swap; restarts_failed_core_units_rate_limited; never_raises_limits
+      health_guard: stararch-health.service_every_30s; restores_GPU_simple_ondemand_CPU_schedutil_zram_swap; reapplies_optional_CPU_cap_from_/etc/default/stararch-power; restarts_failed_core_units_rate_limited; never_raises_limits
       boot_guard: initramfs_counts_boots_that_never_reach_userspace; 3_failed_boots_enable_safe_mode_fallback_desktop; stararch-boot-ok.service_clears_counter
       unit_restarts: greetd_always; NetworkManager_bluetooth_PipeWire_PipeWire-Pulse_WirePlumber_on_failure
       panic_policy: panic=5; oops=panic; hung_task_panic=1; soft_and_hard_lockup_detectors_panic_with_backtrace_into_ramoops; systemd-pstore_archives_crash_logs; systemd-timesyncd_enabled

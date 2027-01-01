@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (polish, 2027-01-01)
+- GTK 3 defaults: `gtk-xft-rgba=grayscale` is not a valid value (GTK accepts rgb/bgr/vrgb/none), so the setting was ignored; grayscale antialiasing is now set with `gtk-xft-rgba=none` plus `gtk-xft-antialias=1`
+- `stararch-health` now re-applies the optional CPU cap from `/etc/default/stararch-power` every 30 s if something raised `scaling_max_freq` above it (the one-shot boot service could not catch later changes). It only lowers limits, never raises them
+- Packaging README: SSH text no longer says "key-only"; it matches the real sshd config (password 1234 or injected key, no root SSH)
+- ROADMAP: mark the default wallpaper and `stararch-doctor` summary as done
+
 ## Unreleased (general bug fixes, 2027-01-01)
 - Firmware: the initramfs firmware symlinks pointed at `/newroot/vendor/...`, which no longer exists after `switch_root`, so they were dead until the systemd service repaired them. Link targets are now rewritten to their post-`switch_root` path
 - Firmware: Wi-Fi firmware is also looked up in `/vendor/etc/wifi` (Samsung VENDOR layout on some builds) in the initramfs, `stararch-firmware`, `extract-firmware.sh` and the docs

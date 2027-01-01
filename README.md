@@ -222,9 +222,10 @@ Test with `scripts/test-video.sh` and `scripts/test-stability.sh --full`.
   ramoops. `PREEMPT` and `HZ=300` are enabled.
 - **Health guard:** `stararch-health.service` runs every 30 s and restores
   the GPU governor to `simple_ondemand`, puts a `performance` CPU policy back
-  to `schedutil`, starts a missing zram swap and restarts failed core units
-  (at most once per 5 minutes each). It never raises a frequency, voltage or
-  thermal limit.
+  to `schedutil`, re-applies the optional CPU cap from
+  `/etc/default/stararch-power` if something raised a limit above it, starts a
+  missing zram swap and restarts failed core units (at most once per 5 minutes
+  each). It never raises a frequency, voltage or thermal limit.
 - **Boot guard:** the initramfs counts boots that never reach userspace.
   After 3 failed boots it enables safe mode, and the session wrapper starts
   the Weston diagnostic desktop. A successful boot clears the counter
