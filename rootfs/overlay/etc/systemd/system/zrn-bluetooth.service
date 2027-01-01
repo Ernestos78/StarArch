@@ -3,12 +3,15 @@ Description=StarArch Bluetooth (BCM4361 on UART_BT)
 After=local-fs.target systemd-modules-load.service stararch-firmware.service
 Before=bluetooth.service
 Wants=zrn-bluetooth-addr.service stararch-firmware.service
+# The UART or chip may be missing; do not restart in a tight loop.
+StartLimitIntervalSec=600
+StartLimitBurst=3
 
 [Service]
 Type=simple
 ExecStart=/usr/local/sbin/zrn-bluetooth
 Restart=on-failure
-RestartSec=3
+RestartSec=10
 
 [Install]
 WantedBy=multi-user.target

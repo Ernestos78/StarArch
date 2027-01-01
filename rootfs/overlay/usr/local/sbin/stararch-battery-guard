@@ -14,20 +14,50 @@ log() {
 }
 
 # Apply the charge limit if the charger exposes it (standard power_supply knob).
-for p in /sys/class/power_supply/*; do
-	[ -d "$p" ] || continue
-	[ -w "$p/charge_control_end_threshold" ] || continue
-	echo "${LIMIT:-80}" > "$p/charge_control_end_threshold" 2>/dev/null || true
-done
+# Done in the loop too, so a charger re-probe or driver reset does not lose it.
+apply_limit() {
+	for p in /sys/class/power_supply/*; do
+		[ -w "$p/charge_control_end_threshold" ] || continue
+		cur=$(cat "$p/charge_control_end_threshold" 2>/dev/null || true)
+		[ "$cur" = "${LIMIT:-80}" ] && continue
+		echo "${LIMIT:-80}" > "$p/charge_control_end_threshold" 2>/dev/null || true
+	done
+}
 
+# charging <battery-path>: true if the battery says Charging or Full, or if
+# any power supply is online. The battery node usually has no 'online' file;
+# the charger supply has it, so check both.
+charging() {
+	if [ -r "$1/status" ]; then
+		case "$(cat "$1/status" 2>/dev/null || true)" in
+		Charging|Full) return 0 ;;
+		esac
+	fi
+	for s in /sys/class/power_supply/*; do
+		[ -r "$s/online" ] || continue
+		[ "$(cat "$s/online" 2>/dev/null || echo 0)" = 1 ] && return 0
+	done
+	return 1
+}
+
+apply_limit
 warned_low=0
+no_batt=0
 while :; do
+	apply_limit
+	found=0
 	for p in /sys/class/power_supply/*; do
 		[ -r "$p/capacity" ] || continue
+		[ "$(cat "$p/type" 2>/dev/null || true)" = Battery ] || continue
+		found=1
 		cap=$(cat "$p/capacity" 2>/dev/null || true)
 		case "$cap" in ''|*[!0-9]*) continue ;; esac
-		online=$(cat "$p/online" 2>/dev/null || echo 0)
-		if [ "$cap" -le "${SHUTDOWN:-5}" ] && [ "$online" != 1 ]; then
+		if [ "$cap" -gt "${LOW:-15}" ]; then
+			warned_low=0
+		fi
+		# Never power off or warn while the phone is charging.
+		charging "$p" && continue
+		if [ "$cap" -le "${SHUTDOWN:-5}" ]; then
 			log "CRITICAL battery ${cap}% <= ${SHUTDOWN}%; powering off"
 			systemctl poweroff 2>/dev/null || poweroff 2>/dev/null || true
 		elif [ "$cap" -le "${LOW:-15}" ] && [ "$warned_low" -eq 0 ]; then
@@ -35,6 +65,11 @@ while :; do
 			warned_low=1
 		fi
 	done
+	if [ "$found" -eq 0 ] && [ "$no_batt" -eq 0 ]; then
+		log "no battery supply found"
+		no_batt=1
+	fi
+	[ "$found" -eq 1 ] && no_batt=0
 	[ "$ONCE" = 1 ] && break
 	sleep 30
 done

@@ -522,7 +522,9 @@ while [ -z "$(ls /sys/class/udc 2>/dev/null)" ] && [ "$i" -lt 40 ]; do
 	i=$((i + 1)); sleep 0.25
 done
 udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
-[ -n "$udc" ] || { echo "no UDC"; exit 1; }
+# The gadget is optional (USB network/serial for development). Without a
+# UDC, stop quietly instead of leaving a failed unit on every boot.
+[ -n "$udc" ] || { echo "stararch-usb-gadget: no UDC; gadget not started"; exit 0; }
 
 mkdir -p "$g"
 echo 0x1d6b > "$g/idVendor"
@@ -537,7 +539,7 @@ echo 02:5a:42:00:00:01 > "$g/functions/ncm.usb0/dev_addr" 2>/dev/null || true
 echo 02:5a:42:00:00:02 > "$g/functions/ncm.usb0/host_addr" 2>/dev/null || true
 ln -s "$g/functions/ncm.usb0" "$g/configs/c.1/" 2>/dev/null || true
 ln -s "$g/functions/acm.GS0" "$g/configs/c.1/" 2>/dev/null || true
-echo "$udc" > "$g/UDC"
+echo "$udc" > "$g/UDC" || echo "stararch-usb-gadget: could not bind UDC $udc"
 EOS
 chmod 755 "$R/usr/local/sbin/stararch-usb-gadget"
 

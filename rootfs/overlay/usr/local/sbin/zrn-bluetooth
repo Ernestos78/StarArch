@@ -14,8 +14,20 @@ modprobe btbcm
 modprobe zrn-bt
 
 # samsung_tty numbers the port by probe order; on a fresh boot it is ttySAC0.
+# Wait up to 10 s for the UART node, then try any exynos850-uart node.
+uart=""
 i=0
-until tty=$(basename "$(find /sys/devices/platform/exynos850-uart.0/ -maxdepth 4 -name "ttySAC*" 2>/dev/null | head -1)") && [ "$tty" != . ]; do
-	i=$((i + 1)); [ $i -gt 20 ] && { echo "zrn-bluetooth: no UART"; exit 1; }; sleep 0.25
+while [ -z "$uart" ] && [ "$i" -lt 40 ]; do
+	uart=$(find /sys/devices/platform/exynos850-uart.0/ -maxdepth 4 -name 'ttySAC*' 2>/dev/null | head -1 || true)
+	[ -n "$uart" ] || { i=$((i + 1)); sleep 0.25; }
 done
+if [ -z "$uart" ]; then
+	uart=$(find /sys/devices/platform -maxdepth 5 -path '*exynos850-uart*' -name 'ttySAC*' 2>/dev/null | head -1 || true)
+fi
+[ -n "$uart" ] || uart=/dev/ttySAC0
+tty=$(basename "$uart")
+if [ ! -c "/dev/$tty" ]; then
+	echo "zrn-bluetooth: no UART device; Bluetooth not attached"
+	exit 0
+fi
 exec btattach -B "/dev/$tty" -P bcm -S 115200

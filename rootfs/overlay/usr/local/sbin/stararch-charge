@@ -30,11 +30,22 @@ limits() { # input_uA charge_uA
 cpu_cap() { # 1 = cap, 0 = restore
 	[ "$1" = "$capped" ] && return
 	for p in "$SYS"/devices/system/cpu/cpufreq/policy*; do
+		[ -w "$p/scaling_max_freq" ] || continue
+		cur=$(cat "$p/scaling_max_freq" 2>/dev/null || echo '')
+		case "$cur" in ''|*[!0-9]*) continue ;; esac
 		if [ "$1" = 1 ]; then
-			cat "$p/scaling_max_freq" > "/run/stararch-freq-${p##*/}" 2>/dev/null
-			put "$p/scaling_max_freq" 1794000
+			# Only cap; never raise a limit that something else (thermal
+			# guard, user cap) already set lower than 1.8 GHz.
+			if [ "$cur" -gt 1794000 ]; then
+				echo "$cur" > "/run/stararch-freq-${p##*/}" 2>/dev/null || true
+				put "$p/scaling_max_freq" 1794000
+			fi
 		else
-			put "$p/scaling_max_freq" "$(cat "/run/stararch-freq-${p##*/}" 2>/dev/null)"
+			saved=$(cat "/run/stararch-freq-${p##*/}" 2>/dev/null || echo '')
+			case "$saved" in ''|*[!0-9]*) continue ;; esac
+			# Restore only if the limit is still the one this script set.
+			[ "$cur" = 1794000 ] && put "$p/scaling_max_freq" "$saved"
+			rm -f "/run/stararch-freq-${p##*/}" 2>/dev/null || true
 		fi
 	done
 	capped=$1
