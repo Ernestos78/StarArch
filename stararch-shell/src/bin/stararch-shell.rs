@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-only
 //! StarArch home screen: status bar, clock and the installed apps.
 
 use std::cell::{Cell, RefCell};
@@ -53,7 +53,12 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         // nmcli is a process start, so ask for Wi-Fi less often than the clock.
         if ticks.get().is_multiple_of(10) {
-            ui.set_signal(system::wifi().signal);
+            // Off the UI thread: NetworkManager can be slow to answer.
+            let weak = ui.as_weak();
+            std::thread::spawn(move || {
+                let signal = system::wifi().signal;
+                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_signal(signal));
+            });
         }
         ticks.set(ticks.get().wrapping_add(1));
     };

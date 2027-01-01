@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-only
 //! Quick settings, opened from the top bar.
 
 use stararch_shell::{apply_background, background, system};
@@ -13,11 +13,19 @@ fn main() -> Result<(), slint::PlatformError> {
     slint::set_xdg_app_id("stararch-quick")?;
     apply_background!(ui, &background::saved());
     ui.set_brightness(system::brightness().unwrap_or(-1));
-    ui.set_volume(system::volume().unwrap_or(-1));
-    ui.set_wifi_on(system::wifi().on);
-    let bt = system::bluetooth_on();
-    ui.set_bt_present(bt.is_some());
-    ui.set_bt_on(bt == Some(true));
+    // The rest needs other programs: load it without delaying the window.
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let volume = system::volume().unwrap_or(-1);
+        let wifi = system::wifi().on;
+        let bt = system::bluetooth_on();
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            ui.set_volume(volume);
+            ui.set_wifi_on(wifi);
+            ui.set_bt_present(bt.is_some());
+            ui.set_bt_on(bt == Some(true));
+        });
+    });
 
     let weak = ui.as_weak();
     ui.on_set_brightness(move |percent| {

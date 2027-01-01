@@ -1,15 +1,14 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: GPL-3.0-only
 [package]
 name = "stararch-shell"
 version = "0.1.0"
 edition = "2021"
 description = "StarArch phone shell for the Galaxy S9+ (SM-G965F). Replaces Phosh."
-license = "GPL-2.0-only"
+license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
-# Royalty-free Slint terms, not the GPL-3 alternative, so this crate
-# stays GPL-2.0-only like the rest of StarArch.
+# Slint is used under its GPL-3.0-only option, so this crate is GPL-3.0-only.
 # femtovg uses Panfrost GL. The software renderer is only a fallback.
 # Skia is left off: it is too heavy to compile on a low-RAM S9+.
 slint = { version = "1.19.1", default-features = false, features = [

@@ -9,7 +9,10 @@ command -v mako >/dev/null && mako &
 (while :; do stararch-bar; sleep 2; done) &
 fails=0
 while [ "$fails" -lt 3 ]; do
+	start=$(date +%s)
 	stararch-shell && break
+	# Only quick, repeated crashes end the session.
+	[ $(($(date +%s) - start)) -ge 60 ] && fails=0
 	fails=$((fails + 1))
 	sleep 1
 done

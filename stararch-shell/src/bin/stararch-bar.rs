@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-only
 //! Bars above apps (wlr-layer-shell). Bottom: close app, home, keyboard.
 //! Top: clock and battery; a tap opens quick settings.
 

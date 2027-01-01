@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-only
 //! Battery, brightness and Wi-Fi, through sysfs, logind and NetworkManager.
 
 use std::path::{Path, PathBuf};
@@ -56,7 +56,7 @@ pub fn set_brightness(percent: i32) {
         return;
     };
     let raw = (max as i64 * percent.clamp(5, 100) as i64 / 100).to_string();
-    run(Command::new("busctl").args([
+    run(bounded("busctl").args([
         "call",
         "org.freedesktop.login1",
         "/org/freedesktop/login1/session/auto",
@@ -67,6 +67,17 @@ pub fn set_brightness(percent: i32) {
         name,
         &raw,
     ]));
+}
+
+/// A command that is killed if it hangs, for example when its daemon is not running.
+fn bounded(program: &str) -> Command {
+    let seconds = match program {
+        "wpctl" | "busctl" => "4",
+        _ => "30",
+    };
+    let mut cmd = Command::new("timeout");
+    cmd.args(["-k", "1", seconds, program]);
+    cmd
 }
 
 fn run(cmd: &mut Command) {
@@ -83,7 +94,7 @@ pub struct Wifi {
 }
 
 fn nmcli(args: &[&str]) -> String {
-    Command::new("nmcli")
+    bounded("nmcli")
         .args(args)
         .env("LC_ALL", "C.UTF-8")
         .output()
@@ -119,7 +130,7 @@ fn active(list: &str) -> Option<(i32, String)> {
 }
 
 pub fn set_wifi(on: bool) {
-    run(Command::new("nmcli").args(["radio", "wifi", if on { "on" } else { "off" }]));
+    run(bounded("nmcli").args(["radio", "wifi", if on { "on" } else { "off" }]));
 }
 
 /// Visible network names, strongest first, each once.
@@ -141,7 +152,7 @@ fn names(list: &str) -> Vec<String> {
 /// An empty password reuses a saved connection or joins an open network.
 pub fn connect(ssid: &str, password: &str) -> bool {
     use std::io::Write;
-    let mut cmd = Command::new("nmcli");
+    let mut cmd = bounded("nmcli");
     cmd.args(["--wait", "20"]);
     if !password.is_empty() {
         cmd.arg("--ask");
@@ -161,7 +172,7 @@ pub fn connect(ssid: &str, password: &str) -> bool {
 }
 
 fn output(program: &str, args: &[&str]) -> Option<String> {
-    let o = Command::new(program)
+    let o = bounded(program)
         .args(args)
         .env("LC_ALL", "C.UTF-8")
         .output()
@@ -183,7 +194,7 @@ fn parse_volume(text: &str) -> Option<i32> {
 
 pub fn set_volume(percent: i32) {
     let v = format!("{}%", percent.clamp(0, 100));
-    run(Command::new("wpctl").args(["set-volume", "@DEFAULT_AUDIO_SINK@", &v]));
+    run(bounded("wpctl").args(["set-volume", "@DEFAULT_AUDIO_SINK@", &v]));
 }
 
 /// `None` when there is no Bluetooth controller.

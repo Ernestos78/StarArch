@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-only
 //! StarArch settings app.
 
 use std::time::Duration;
@@ -9,20 +9,28 @@ slint::slint! {
     export { SettingsWindow } from "../../ui/settings.slint";
 }
 
+/// Read the system state on a thread so the window never freezes.
 fn refresh(ui: &SettingsWindow) {
-    let (level, state) = system::battery().unwrap_or((-1, "Necunoscut"));
-    ui.set_battery(level);
-    ui.set_battery_state(state.into());
-    if let Some(b) = system::brightness() {
-        ui.set_brightness(b);
-    }
-    ui.set_volume(system::volume().unwrap_or(-1));
-    let bt = system::bluetooth_on();
-    ui.set_bt_present(bt.is_some());
-    ui.set_bt_on(bt == Some(true));
-    let wifi = system::wifi();
-    ui.set_wifi_on(wifi.on);
-    ui.set_network(wifi.network.into());
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let (level, state) = system::battery().unwrap_or((-1, "Necunoscut"));
+        let brightness = system::brightness();
+        let volume = system::volume().unwrap_or(-1);
+        let bt = system::bluetooth_on();
+        let wifi = system::wifi();
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            ui.set_battery(level);
+            ui.set_battery_state(state.into());
+            if let Some(b) = brightness {
+                ui.set_brightness(b);
+            }
+            ui.set_volume(volume);
+            ui.set_bt_present(bt.is_some());
+            ui.set_bt_on(bt == Some(true));
+            ui.set_wifi_on(wifi.on);
+            ui.set_network(wifi.network.into());
+        });
+    });
 }
 
 fn main() -> Result<(), slint::PlatformError> {

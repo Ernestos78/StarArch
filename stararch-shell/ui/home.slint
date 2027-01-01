@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-only
 import { Theme, Card, Button, Backgrounds, Backdrop } from "theme.slint";
 
 export struct AppItem { name: string, letter: string, icon: image, has-icon: bool }
@@ -19,7 +19,6 @@ component StatusBar inherits Rectangle {
         padding-left: 32px;
         padding-right: 32px;
         spacing: 16px;
-        Text { text: root.time; color: Theme.text; font-size: 26px; font-weight: 700; vertical-alignment: center; }
         Rectangle { horizontal-stretch: 1; }
         // Wi-Fi strength, hidden when not connected.
         if root.signal > 0: HorizontalLayout {
@@ -54,7 +53,8 @@ component Tile inherits Rectangle {
         x: (parent.width - self.width) / 2;
         width: 112px;
         height: 112px;
-        border-radius: 32px;
+        border-radius: touch.pressed ? 28px : 56px;
+        animate border-radius, opacity { duration: 160ms; easing: ease-out; }
         background: root.app.has-icon ? Theme.card
             : @linear-gradient(160deg, tops[mod(root.index, 6)] 0%, bottoms[mod(root.index, 6)] 100%);
         opacity: touch.pressed ? 0.6 : 1;
@@ -88,8 +88,9 @@ export component HomeWindow inherits Window {
     Rectangle {
         y: 64px;
         height: root.height - 64px;
-        Text { y: 48px; width: parent.width; horizontal-alignment: center; text: root.time; color: Theme.text; font-size: 132px; font-weight: 300; }
-        Text { y: 212px; width: parent.width; horizontal-alignment: center; text: root.date-label; color: Theme.dim; font-size: 28px; }
+        Card { x: 24px; y: 16px; width: parent.width - 48px; height: 256px; border-radius: 56px; }
+        Text { y: 40px; width: parent.width; horizontal-alignment: center; text: root.time; color: Theme.accent; font-size: 128px; font-weight: 700; }
+        Text { y: 206px; width: parent.width; horizontal-alignment: center; text: root.date-label; color: Theme.dim; font-size: 28px; }
         Flickable {
             y: 300px;
             height: parent.height - 300px;

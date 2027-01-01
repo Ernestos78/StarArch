@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-only
 //! The background choice shared by all StarArch apps: a preset number or a picture path.
 
 use std::path::Path;

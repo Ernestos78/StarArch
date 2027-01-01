@@ -1,17 +1,19 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-only
 // Design tokens and shared components.
 
 export global Theme {
-    out property <color> text: #f5f6ff;
-    out property <color> dim: #a9adda;
-    out property <color> accent: #8ea0ff;
-    out property <color> card: #ffffff14;
-    out property <color> line: #ffffff1f;
+    out property <color> text: #f2f0ff;
+    out property <color> dim: #b7b4d8;
+    out property <color> accent: #bcc2ff;
+    out property <color> on-accent: #171a45;
+    out property <color> card: #1c1a36cc;
+    out property <color> raised: #ffffff1a;
+    out property <color> line: #ffffff14;
 }
 
 export component Card inherits Rectangle {
     background: Theme.card;
-    border-radius: 28px;
+    border-radius: 40px;
     border-width: 1px;
     border-color: Theme.line;
 }
@@ -21,11 +23,29 @@ export component Button inherits Rectangle {
     in property <bool> primary;
     in property <bool> enabled: true;
     callback tapped;
-    height: 72px;
-    border-radius: 20px;
-    background: primary ? Theme.accent.with-alpha(0.45) : Theme.card;
-    opacity: !enabled ? 0.35 : ta.pressed ? 0.6 : 1;
-    Text { text: root.label; color: Theme.text; font-size: 23px; font-weight: 600; }
+    height: 76px;
+    // A pill that squares off a little while pressed.
+    border-radius: ta.pressed ? 20px : self.height / 2;
+    background: primary ? Theme.accent : Theme.card;
+    opacity: !enabled ? 0.35 : ta.pressed ? 0.8 : 1;
+    animate border-radius, background, opacity { duration: 160ms; easing: ease-out; }
+    Text { text: root.label; color: root.primary ? Theme.on-accent : Theme.text; font-size: 24px; font-weight: 600; }
+    ta := TouchArea { enabled: root.enabled; clicked => { root.tapped(); } }
+}
+
+// A quick settings tile: name and whether it is on.
+export component Toggle inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback tapped;
+    height: 132px;
+    border-radius: on ? 36px : 66px;
+    background: on ? Theme.accent : Theme.card;
+    opacity: !enabled ? 0.35 : ta.pressed ? 0.8 : 1;
+    animate border-radius, background, opacity { duration: 220ms; easing: ease-out; }
+    Text { x: 40px; y: 30px; text: root.label; color: root.on ? Theme.on-accent : Theme.text; font-size: 27px; font-weight: 700; }
+    Text { x: 40px; y: 74px; text: !root.enabled ? "indisponibil" : root.on ? "Pornit" : "Oprit"; color: root.on ? Theme.on-accent : Theme.dim; font-size: 21px; }
     ta := TouchArea { enabled: root.enabled; clicked => { root.tapped(); } }
 }
 
@@ -35,12 +55,17 @@ export component Level inherits Card {
     in property <int> value;
     in property <int> minimum;
     callback picked(int);
-    height: 130px;
-    Text { x: 28px; y: 18px; text: root.label; color: Theme.text; font-size: 26px; }
-    Text { x: parent.width - self.width - 28px; y: 18px; text: root.value < 0 ? "indisponibil" : root.value + "%"; color: Theme.dim; font-size: 24px; }
+    height: 156px;
+    Text { x: 32px; y: 20px; text: root.label; color: Theme.text; font-size: 26px; font-weight: 600; }
+    Text { x: parent.width - self.width - 32px; y: 20px; text: root.value < 0 ? "indisponibil" : root.value + "%"; color: Theme.dim; font-size: 24px; }
     Rectangle {
-        x: 28px; y: 74px; width: parent.width - 56px; height: 36px; border-radius: 18px; background: Theme.line;
-        Rectangle { x: 0; width: parent.width * max(0, root.value) / 100; border-radius: 18px; background: Theme.accent; }
+        x: 24px; y: 70px; width: parent.width - 48px; height: 64px; border-radius: 32px; background: Theme.raised;
+        Rectangle {
+            x: 0;
+            width: root.value < 0 ? 0px : max(parent.height, parent.width * root.value / 100);
+            border-radius: 32px; background: Theme.accent;
+            animate width { duration: 90ms; }
+        }
         TouchArea {
             enabled: root.value >= 0;
             function pick() { root.picked(clamp(round(self.mouse-x / self.width * 100), root.minimum, 100)); }

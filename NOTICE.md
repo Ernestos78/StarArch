@@ -11,3 +11,7 @@ The LICENSE file does **not** cover:
 | `regulatory.db` / `regulatory.db.p7s` | Not vendored in this repository | ISC (wireless-regdb), installed at build time from the Arch Linux ARM `wireless-regdb` package. Use your distro's `regulatory.db` |
 
 "Samsung" and "Galaxy" are trademarks of Samsung. "Arch Linux" is a trademark of its owners. StarArch is an independent hobby project, not affiliated with or endorsed by Samsung, Arch Linux or Arch Linux ARM.
+
+## StarArch Shell
+
+`stararch-shell/` is licensed GPL-3.0-only (`stararch-shell/LICENSE`) and uses Slint under GPL-3.0. Everything else keeps the license stated above.

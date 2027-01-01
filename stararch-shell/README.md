@@ -58,7 +58,9 @@ The power button turns the screen off and on; it also goes off after 60 s withou
 
 Update without reflashing: `sudo stararch-update`.
 
-The interface is built with [Slint](https://slint.dev).
+## License
+
+GPL-3.0-only (see `LICENSE`), because the interface uses [Slint](https://slint.dev) under its GPL-3.0 option. The rest of the StarArch repository stays GPL-2.0-only; the shell is a separate set of programs.
 Files can create and rename, and copies in the background. Settings lists Wi-Fi networks and connects
 (password on stdin, never on the command line).
 Settings has volume (`wpctl`) and Bluetooth (`bluetoothctl`, devices without a PIN). Files opens the

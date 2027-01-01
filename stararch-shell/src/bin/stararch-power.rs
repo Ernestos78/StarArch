@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-only
 //! Power button and idle timeout turn the screen off and on.
 //! logind is told to ignore the key (see install.sh), so it never powers off.
 
@@ -106,6 +106,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(60);
     if seconds > 0 {
         notifier.get_idle_notification(seconds.saturating_mul(1000), &seat, &qh, ());
+    }
+    // If a previous run died with the screen off, bring it back.
+    if let Ok(mut s) = screen.lock() {
+        s.set(false);
     }
     watch_keys(&conn, &screen);
     let mut state = State(screen);

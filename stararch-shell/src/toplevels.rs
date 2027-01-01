@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-only
 //! One-shot access to the open windows (wlr-foreign-toplevel) for the recents app.
 
 use wayland_client::{

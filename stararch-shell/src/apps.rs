@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-3.0-only
 //! Installed applications, read from freedesktop `.desktop` files.
 
 use std::collections::BTreeMap;

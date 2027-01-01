@@ -21,7 +21,7 @@ jobs:
         run: |
           mkdir dist
           cp target/release/stararch-{shell,files,settings,bar,recents,quick,power} data/* dist/
-          cp ../rootfs/overlay/usr/local/sbin/stararch-doctor dist/
+          cp ../rootfs/overlay/usr/local/sbin/stararch-doctor LICENSE dist/
           tar -C dist -czf stararch-shell-aarch64.tar.gz .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -35,5 +35,6 @@ jobs:
           sha256sum stararch-shell-aarch64.tar.gz > stararch-shell-aarch64.tar.gz.sha256
           gh release view shell-latest >/dev/null 2>&1 || gh release create shell-latest --target "$GITHUB_SHA" --prerelease \
             --title "StarArch Shell (latest build)" \
-            --notes "Automatic build of stararch-shell for aarch64. Not verified on hardware. Built with Slint (https://slint.dev). Source: the stararch-shell directory, GPL-2.0-only."
+            --notes "Automatic build of stararch-shell for aarch64. Not verified on hardware. Built with Slint (https://slint.dev). Source: the stararch-shell directory, GPL-3.0-only."
+          gh release edit shell-latest --notes "Automatic build of stararch-shell $GITHUB_SHA for aarch64. Not verified on hardware. License: GPL-3.0-only (uses Slint under GPL-3.0). Source: the stararch-shell directory at that commit."
           gh release upload shell-latest stararch-shell-aarch64.tar.gz stararch-shell-aarch64.tar.gz.sha256 --clobber
