@@ -376,11 +376,11 @@ cat > "$R/etc/greetd/config.toml" <<'CFG'
 vt = 1
 
 [default_session]
-command = "phosh-session"
+command = "/usr/local/bin/stararch-phosh-session"
 user = "stararch"
 
 [initial_session]
-command = "phosh-session"
+command = "/usr/local/bin/stararch-phosh-session"
 user = "stararch"
 CFG
 ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/display-manager.service"
@@ -569,7 +569,7 @@ vt = 7
 
 [default_session]
 user = "stararch"
-command = "phosh-session"
+command = "/usr/local/bin/stararch-phosh-session"
 CFG
 systemctl set-default graphical.target
 systemctl enable greetd
@@ -593,6 +593,8 @@ fi
 st_uid=$(grep '^stararch:' "$R/etc/passwd" | cut -d: -f3 || echo 1000)
 st_gid=$(grep '^stararch:' "$R/etc/passwd" | cut -d: -f4 || echo 1000)
 chown -R "$st_uid:$st_gid" "$R/home/stararch"
+# Manual rotation state, session log and theme reset are written by stararch.
+chown "$st_uid:$st_gid" "$R/var/lib/stararch"
 
 echo "=== clean provision script + package caches ==="
 rm -f "$R/tmp/stararch-provision.sh" "$R/tmp/stararch-full-apps"
@@ -645,6 +647,10 @@ grep -q 'by-partlabel/VENDOR' "$MNT/etc/fstab" || { echo "VENDOR mount missing f
 [ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-gpu.service" ] || { echo "stararch-gpu.service not enabled" >&2; umount "$MNT"; exit 1; }
 [ -x "$MNT/usr/local/sbin/stararch-gpu" ] || { echo "missing stararch-gpu" >&2; umount "$MNT"; exit 1; }
 [ -x "$MNT/usr/local/sbin/stararch-rotate" ] || { echo "missing stararch-rotate" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/usr/local/bin/stararch-phosh-session" ] || { echo "missing stararch-phosh-session" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/usr/local/bin/stararch-phosh-ctl" ] || { echo "missing stararch-phosh-ctl" >&2; umount "$MNT"; exit 1; }
+grep -q 'command = "/usr/local/bin/stararch-phosh-session"' "$MNT/etc/greetd/config.toml" || { echo "greetd does not start the StarArch Phosh session" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/systemd/system/greetd.service.d/20-stararch-session.conf" ] || { echo "missing greetd restart drop-in" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/etc/mpv/mpv.conf" ] || { echo "missing /etc/mpv/mpv.conf" >&2; umount "$MNT"; exit 1; }
 grep -q 'SystemMaxUse=100M' "$MNT/etc/systemd/journald.conf.d/50-stararch.conf" || { echo "journald limit must be 100M" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/etc/sysctl.d/60-stararch.conf" ] || { echo "missing sysctl tuning" >&2; umount "$MNT"; exit 1; }

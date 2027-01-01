@@ -1,0 +1,118 @@
+#!/bin/sh
+# StarArch Phosh session. greetd starts this instead of phosh-session.
+#
+# What it adds to stock Phosh:
+#   - waits for the DRM node (up to 30 s) before starting Phoc
+#   - restores the saved manual rotation (stararch-rotate)
+#   - runs Phosh in a guarded loop: a crash in the first 60 s is retried with
+#     backoff; after 3 quick crashes it starts the Weston diagnostic desktop
+#     instead, so the phone never sits on a black screen
+#   - when the initramfs boot guard set /run/stararch/safe-mode (3 failed
+#     boots), it goes straight to the fallback desktop
+#   - logs exits to /var/lib/stararch/session.log (trimmed, no secrets)
+set -u
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=Phosh:GNOME
+export XDG_SESSION_DESKTOP=phosh
+export MOZ_ENABLE_WAYLAND=1
+LOGFILE=/var/lib/stararch/session.log
+
+log() {
+	echo "stararch-phosh-session: $*" > /dev/kmsg 2>/dev/null || true
+	echo "stararch-phosh-session: $*"
+	printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "$LOGFILE" 2>/dev/null || true
+}
+
+trim_log() {
+	[ -f "$LOGFILE" ] || return 0
+	lines=$(wc -l < "$LOGFILE" 2>/dev/null || echo 0)
+	if [ "$lines" -gt 400 ]; then
+		tail -n 200 "$LOGFILE" > "$LOGFILE.tmp" 2>/dev/null &&
+			mv "$LOGFILE.tmp" "$LOGFILE" 2>/dev/null || true
+	fi
+}
+
+mkdir -p /var/lib/stararch 2>/dev/null || true
+trim_log
+
+# --- display device -----------------------------------------------------------
+i=0
+while [ ! -e /dev/dri/card0 ] && [ "$i" -lt 60 ]; do
+	i=$((i + 1))
+	sleep 0.5
+done
+if [ ! -e /dev/dri/card0 ]; then
+	log "no /dev/dri/card0 after 30s; Phoc will probably fail"
+fi
+
+# --- rotation restore (runs in the background, best effort) -------------------
+restore_rotation() {
+	state=$(cat /var/lib/stararch/rotation 2>/dev/null || echo portrait)
+	case "$state" in
+	landscape) tr=90 ;;
+	*) tr=normal ;;
+	esac
+	[ "$tr" = normal ] && return 0
+	j=0
+	while [ "$j" -lt 30 ]; do
+		j=$((j + 1))
+		sleep 1
+		wd="${WAYLAND_DISPLAY:-wayland-0}"
+		if WAYLAND_DISPLAY="$wd" wlr-randr >/dev/null 2>&1; then
+			out=$(WAYLAND_DISPLAY="$wd" wlr-randr 2>/dev/null | awk '/^[^ ]/ {print $1; exit}')
+			if [ -n "$out" ] && WAYLAND_DISPLAY="$wd" wlr-randr --output "$out" --transform "$tr" >/dev/null 2>&1; then
+				log "rotation restored: $state ($out -> $tr)"
+			fi
+			return 0
+		fi
+	done
+	return 0
+}
+
+# --- fallback desktop ---------------------------------------------------------
+start_fallback() {
+	log "starting Weston fallback desktop (Phosh did not stay up)"
+	if command -v stararch-doctor >/dev/null 2>&1; then
+		timeout 20 stararch-doctor --full > /var/lib/stararch/safe-mode.log 2>&1 || true
+	fi
+	if command -v weston >/dev/null 2>&1; then
+		weston --shell=desktop-shell.so --no-config 2>&1 | tee -a "$LOGFILE"
+	else
+		log "weston is not installed; keeping a text console"
+		echo "StarArch safe mode: Phosh did not stay up." > /dev/console 2>/dev/null || true
+		echo "Log in on ttyGS0 or SSH. Run: stararch-doctor --full" > /dev/console 2>/dev/null || true
+		sleep 3600
+	fi
+}
+
+if [ -e /run/stararch/safe-mode ]; then
+	log "boot guard safe mode is active; using the fallback desktop"
+	start_fallback
+	exit 0
+fi
+
+# --- guarded Phosh loop -------------------------------------------------------
+fails=0
+while :; do
+	restore_rotation &
+	started=$(date +%s)
+	phosh-session
+	rc=$?
+	elapsed=$(( $(date +%s) - started ))
+	log "phosh-session exited rc=$rc after ${elapsed}s"
+	if [ "$elapsed" -ge 60 ]; then
+		fails=0
+		sleep 2
+		continue
+	fi
+	fails=$((fails + 1))
+	if [ "$fails" -ge 3 ]; then
+		start_fallback
+		fails=0
+		sleep 5
+	else
+		delay=$((fails * 3))
+		log "quick Phosh exit ($fails/3); retrying in ${delay}s"
+		sleep "$delay"
+	fi
+done
