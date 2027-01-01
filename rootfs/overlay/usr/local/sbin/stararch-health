@@ -63,6 +63,30 @@ fix_cpu_governor() {
 	done
 }
 
+fix_cpu_cap() {
+	# Re-apply the optional brown-out cap from /etc/default/stararch-power
+	# (stararch-power-limit.service only runs once at boot). Only lowers a
+	# limit above the cap; it never raises any frequency.
+	STARARCH_CPU_MAX_KHZ=""
+	[ -r /etc/default/stararch-power ] && . /etc/default/stararch-power
+	cap="${STARARCH_CPU_MAX_KHZ:-}"
+	case "$cap" in ''|*[!0-9]*) return 0 ;; esac
+	[ "$cap" -gt 0 ] || return 0
+	for p in /sys/devices/system/cpu/cpufreq/policy*; do
+		[ -d "$p" ] || continue
+		[ -w "$p/scaling_max_freq" ] || continue
+		cur=$(cat "$p/scaling_max_freq" 2>/dev/null || echo '')
+		case "$cur" in ''|*[!0-9]*) continue ;; esac
+		hw=$(cat "$p/cpuinfo_max_freq" 2>/dev/null || echo 0)
+		case "$hw" in ''|*[!0-9]*) continue ;; esac
+		[ "$cap" -lt "$hw" ] || continue
+		if [ "$cur" -gt "$cap" ]; then
+			echo "$cap" > "$p/scaling_max_freq" 2>/dev/null || continue
+			log "re-applied CPU cap ${cap} kHz on $(basename "$p") (was $cur)"
+		fi
+	done
+}
+
 fix_zram() {
 	grep -q 'zram' /proc/swaps 2>/dev/null && return 0
 	allow zram 300 || return 0
@@ -91,6 +115,7 @@ fix_units() {
 tick() {
 	fix_gpu
 	fix_cpu_governor
+	fix_cpu_cap
 	fix_zram
 	fix_units
 	date -u +%Y-%m-%dT%H:%M:%SZ > "$STATE/heartbeat" 2>/dev/null || true
