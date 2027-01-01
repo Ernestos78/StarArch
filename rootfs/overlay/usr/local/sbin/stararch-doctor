@@ -191,7 +191,8 @@ echo "=== Kernel drivers and firmware ==="
 grep -E '(^| )(brcmfmac|brcmutil|pcie-exynos9810|cfg80211)( |$)' /proc/modules 2>/dev/null || true
 if mountpoint -q /vendor 2>/dev/null; then
     echo "VENDOR mounted read-only at /vendor (firmware source)"
-    echo "  source files: $(ls /vendor/firmware 2>/dev/null | tr '\n' ' ')"
+    echo "  /vendor/firmware: $(ls /vendor/firmware 2>/dev/null | tr '\n' ' ')"
+    echo "  /vendor/etc/wifi: $(ls /vendor/etc/wifi 2>/dev/null | tr '\n' ' ')"
 else
     echo "VENDOR NOT mounted: WiFi/BT/DSP firmware not loaded. Restore stock VENDOR. See firmware/README.md"
 fi

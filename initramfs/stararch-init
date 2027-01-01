@@ -51,10 +51,13 @@ pick_fw() {
 }
 
 link_fw() {
-	# link_fw <link-path> <target>; no-op for an empty target
+	# link_fw <link-path> <target>; no-op for an empty target.
+	# A target under /newroot is rewritten to its path after switch_root;
+	# otherwise the link would dangle once the initramfs root is gone.
 	[ -n "$2" ] || return 0
+	t=${2#/newroot}
 	mkdir -p "$(dirname "$1")" 2>/dev/null || true
-	ln -sfn "$2" "$1" 2>/dev/null || ln -sf "$2" "$1" 2>/dev/null || true
+	ln -sfn "$t" "$1" 2>/dev/null || ln -sf "$t" "$1" 2>/dev/null || true
 }
 
 setup_vendor_firmware() {
@@ -68,12 +71,19 @@ setup_vendor_firmware() {
 	mkdir -p "$BRCM" /run/stararch-firmware
 	fw_missing=""
 
-	WIFI_BIN=$(pick_fw "$V/bcmdhd_sta.bin_b2" "$V/brcmfmac4361-pcie.bin" \
+	# Samsung's VENDOR keeps the Wi-Fi firmware in /vendor/firmware on some
+	# builds and in /vendor/etc/wifi on others.
+	WIFI_BIN=$(pick_fw "$V/bcmdhd_sta.bin_b2" "$V/../etc/wifi/bcmdhd_sta.bin_b2" \
+		"$V/brcmfmac4361-pcie.bin" \
 		"$V/brcm/brcmfmac4361-pcie.bin" "$V/brcm/brcmfmac4361b2-pcie.bin" || true)
 	WIFI_NVRAM=$(pick_fw "$V/nvram.txt_r02a_b2" "$V/nvram.txt_r02b_b2" \
-		"$V/nvram.txt_murata_r041_b2" "$V/nvram.txt" \
+		"$V/nvram.txt_murata_r041_b2" \
+		"$V/../etc/wifi/nvram.txt_r02a_b2" "$V/../etc/wifi/nvram.txt_r02b_b2" \
+		"$V/../etc/wifi/nvram.txt_murata_r041_b2" "$V/../etc/wifi/nvram.txt" \
+		"$V/nvram.txt" \
 		"$V/brcmfmac4361-pcie.txt" "$V/brcm/brcmfmac4361-pcie.txt" || true)
-	WIFI_CLM=$(pick_fw "$V/bcmdhd_clm.blob" "$V/brcmfmac4361-pcie.clm_blob" \
+	WIFI_CLM=$(pick_fw "$V/bcmdhd_clm.blob" "$V/../etc/wifi/bcmdhd_clm.blob" \
+		"$V/brcmfmac4361-pcie.clm_blob" \
 		"$V/brcm/brcmfmac4361-pcie.clm_blob" || true)
 	BT_HCD=$(pick_fw "$V/bcm4361B2_semco.hcd" "$V/bcm4361B2_murata.hcd" \
 		"$V/brcm/BCM4361B2.hcd" "$V/BCM4361B2.hcd" || true)
