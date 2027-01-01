@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (CPU/GPU performance, 2027-01-01)
+- New `stararch-power` tool: `status` (CPU/GPU clocks, governors, boost, temperature), `boost on|off` (root; switches the CPU driver between validated maxima 2327/1499 MHz and stock maxima 2704/1794 MHz) and `apply` (boot). Settings live in `/etc/default/stararch-power` (`STARARCH_CPU_BOOST=0` default, `STARARCH_GPU_POLL_MS=20`); `stararch-power.service` applies them at boot
+- CPU boost stays opt-in: the stock 2704/1794 MHz steps are not fully validated on this phone, so default limits stay at 2327/1499 MHz. The kernel busy-core rule (2704 only with 1 busy core, 2327 with 2, 1794 with more) and thermal steps remain active in both modes
+- GPU: `stararch-gpu` also sets the devfreq `polling_interval` to 20 ms (configurable 10..100 ms), so simple_ondemand ramps from 260 to 572 MHz faster; never writes frequencies or voltages. `stararch-health` restores the interval if changed
+- Thermal guard: the 75C soft cap is now 90% of stock max instead of 80% (keeps 2327 MHz on the big cluster instead of dropping to 1794 MHz); at 85C a strong cap to 80% is applied with a warning; full speed returns below 70C. Kernel thermal steps and the optional user CPU cap are still respected
+
 ## Unreleased (Phosh UI, 2027-01-01)
 - Display scale: new `/etc/phosh/phoc.ini` sets `[output:DSI-1] scale = 3`, so the 1440x2960 panel gives a 480x987 logical screen with normal phone-sized text and touch targets (phosh-session uses this file instead of `/usr/share/phosh/phoc.ini`)
 - `stararch-phosh-ctl scale [1..4]` shows or sets the display scale (root for set) and `status` shows the configured scale, the live compositor scale/mode/transform, colour scheme and gtk-theme

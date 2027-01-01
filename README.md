@@ -121,8 +121,12 @@ Arch Linux ARM repos carry them.
 ## <img src="assets/icons/gpu.svg" width="28" align="center" alt=""> GPU, display and Phosh
 
 - Panfrost (Mali-G72) is built into the kernel (`=y`). The GPU devfreq uses
-  `simple_ondemand` (`stararch-gpu.service`). There is **no overclock**: the
-  scripts never write frequencies above the stock OPP table.
+  `simple_ondemand` with a 20 ms polling interval (`stararch-gpu.service`), so
+  the GPU reaches its stock maximum (572 MHz) quickly when a frame needs it
+  and drops back to 260 MHz when idle. `stararch-health` restores both the
+  governor and the interval. There is **no overclock**: the scripts never
+  write frequencies above the stock OPP table. Change the interval with
+  `STARARCH_GPU_POLL_MS` in `/etc/default/stararch-power` (10 to 100 ms).
 - PanVK (Vulkan) is **disabled** and no Vulkan package is installed. Mesa
   Panfrost stays on stable OpenGL ES 3.1 to avoid GPU crashes.
 - Explicit sync support (`DMA_SHARED_BUFFER`, `SYNC_FILE`) is enabled.
@@ -217,8 +221,21 @@ Test with `scripts/test-video.sh` and `scripts/test-stability.sh --full`.
 
 - CPU governor defaults to `schedutil`; EAS and energy model are enabled; no
   overclock and no performance governor.
-- Thermal guard: 75C soft cap (80% of stock max), 85C warning, 95C clean
-  poweroff. Edit `/etc/stararch/thermal.conf`.
+- **CPU limits:** the CPU driver keeps the validated maxima by default (big
+  cluster 2327 MHz, little 1499 MHz). `sudo stararch-power boost on` releases
+  the stock maxima (big 2704 MHz with one busy core, 2327 MHz with two,
+  1794 MHz with more; little 1794 MHz); the busy-core and kernel thermal
+  rules still apply. Those top steps are stock values but are not yet fully
+  validated on this phone, so they are off by default. `stararch-power status`
+  shows CPU and GPU clocks, governors, boost state and the maximum
+  temperature. `sudo stararch-power boost off` returns to the safe limits.
+  The setting is saved in `/etc/default/stararch-power` and re-applied at
+  boot by `stararch-power.service`.
+- Thermal guard: 75C soft cap (90% of stock max, which still lets the big
+  cluster run 2327 MHz), 85C strong cap (80% of stock max) plus a warning,
+  95C clean poweroff. Full speed returns below 70C. Edit
+  `/etc/stararch/thermal.conf`. The kernel driver also applies its own steps
+  (big 72/80/84/88C, little 76/86C, GPU 80/90C).
 - Battery guard: 80% charge limit where the charger supports it, 15% warning,
   5% safe shutdown. It never warns or powers off while the phone is charging
   (battery status or any supply online). Edit `/etc/stararch/battery.conf`.
@@ -232,7 +249,8 @@ Test with `scripts/test-video.sh` and `scripts/test-stability.sh --full`.
   detectors reboot into the recovery fallback with the backtrace kept in
   ramoops. `PREEMPT` and `HZ=300` are enabled.
 - **Health guard:** `stararch-health.service` runs every 30 s and restores
-  the GPU governor to `simple_ondemand`, puts a `performance` CPU policy back
+  the GPU governor to `simple_ondemand` and its polling interval back to the
+  configured value, puts a `performance` CPU policy back
   to `schedutil`, re-applies the optional CPU cap from
   `/etc/default/stararch-power` if something raised a limit above it, starts a
   missing zram swap and restarts failed core units (at most once per 5 minutes
