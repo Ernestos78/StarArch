@@ -379,6 +379,9 @@ fi
 [ "$device" = star2lte ] || fail "ro.product.device='$device', expected star2lte"
 case "$model" in
 *SM-G965F*) : ;;
+# Some TWRP builds report the marketing name. device=star2lte was checked above,
+# and only the Exynos S9+ uses that codename.
+"Galaxy S9+") : ;;
 *) fail "ro.product.model='$model', expected SM-G965F" ;;
 esac
 
