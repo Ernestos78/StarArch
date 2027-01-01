@@ -23,6 +23,9 @@ jobs:
           cp target/release/stararch-{shell,files,settings,bar,recents,quick,power} data/* dist/
           cp ../rootfs/overlay/usr/local/sbin/stararch-doctor ../rootfs/overlay/usr/local/sbin/stararch-rotate LICENSE dist/
           tar -C dist -czf stararch-shell-aarch64.tar.gz .
+          # Run the installer for real on the throwaway runner before publishing it.
+          mkdir check && tar -C check -xzf stararch-shell-aarch64.tar.gz
+          sudo sh check/install.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: stararch-shell-aarch64
