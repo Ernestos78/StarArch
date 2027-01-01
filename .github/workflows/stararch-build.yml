@@ -400,7 +400,7 @@ jobs:
         run: |
           sh -n scripts/stararch-update-binary.sh
           shellcheck -S error -s sh scripts/stararch-update-binary.sh || true   # syntax check; warnings already gated in build
-          bash -n scripts/make-twrp-zip.sh scripts/build-kernel.sh scripts/build-rootfs.sh scripts/build-modules.sh
+          for f in scripts/make-twrp-zip.sh scripts/build-kernel.sh scripts/build-rootfs.sh scripts/build-modules.sh scripts/test-stability.sh; do bash -n "$f"; done
           python3 -m py_compile third_party/bluetooth/patch-btbcm.py kernel/configure-star2lte-dts.py
           tmp=$(mktemp -d)
           DTS=third_party/s9plus/src/mainline-dts/exynos9810-star2lte.dts
@@ -439,7 +439,7 @@ jobs:
           python3 -c "import xml.etree.ElementTree as ET; ET.parse('rootfs/overlay/usr/share/backgrounds/stararch-lockscreen.svg'); print('lockscreen svg ok')"
           sh scripts/test-video.sh --quick | grep -q 'VIDEO_TEST_DONE'
           STARARCH_THERMAL_ONCE=1 sh rootfs/overlay/usr/local/sbin/stararch-thermal | grep -q 'thermal guard started'
-          STARARCH_BATTERY_ONCE=1 sh rootfs/overlay/usr/local/sbin/stararch-battery-guard | grep -q 'battery guard' || true
+          STARARCH_BATTERY_ONCE=1 sh rootfs/overlay/usr/local/sbin/stararch-battery-guard
           tmp_iio=$(mktemp -d)
           mkdir -p "$tmp_iio/iio:device0"
           echo lsm6dsx > "$tmp_iio/iio:device0/name"

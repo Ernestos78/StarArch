@@ -1,9 +1,10 @@
 #!/bin/bash
-# Build the zboot boot image for the Galaxy S9 (starlte): mainline 7.1 kernel
-# with the Exynos 9810 drivers of the S9+ port (third_party/s9plus), our
-# initramfs built in, wrapped in uniLoader, packed as a Samsung boot image.
+# Build the StarArch boot image (Galaxy S9+ star2lte by default; --device
+# starlte for the S9): mainline 7.1 kernel with the Exynos 9810 drivers of the
+# S9+ port (third_party/s9plus), our initramfs built in, wrapped in uniLoader,
+# packed as a Samsung boot image.
 #
-#   scripts/build-boot.sh <name> [options]
+#   scripts/build-kernel.sh <name> [options]
 #     --fallback boot|recovery   where a watchdog reset / panic lands (default
 #                                boot: TWRP on BOOT, this image on RECOVERY)
 #     --no-ufs                   leave the UFS host disabled
@@ -19,7 +20,7 @@
 #     --sensors                  IIO sensors + NFC/thermal/LED kernel support
 #     --pm-debug                 suspend stage tests and device PM diagnostics
 #     --lockup                   soft/hard lockup detectors that panic (backtrace in ramoops)
-#     --cmdline "..."            extra kernel command line (zboot.rescue=1 ...)
+#     --cmdline "..."            extra kernel command line (stararch.rescue=1 forces the initramfs rescue console)
 #
 # Output: out/<name>.img (+ .config, .dts, .sha256). Runs unprivileged; the
 # toolchain, kernel tree and busybox live under build/.
@@ -39,7 +40,7 @@ FALLBACK=boot
 DTS_FLAGS=()
 EXTRA=
 UFS=1 ACPM= CPUFREQ= GPU= DECON= WLAN= SENSORS= PMDEBUG= LOCKUP=
-REF_OVERRIDE=
+# REF_OVERRIDE may come from the environment or --ref; do not clear it here.
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--device) DEVICE=$2; shift ;;

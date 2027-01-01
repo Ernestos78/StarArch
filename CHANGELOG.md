@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (build script and check fixes, 2027-01-01)
+- `scripts/build-kernel.sh`: the environment variable `REF_OVERRIDE` was reset to empty while parsing options, so only `--ref` worked; it is now honoured. Header comments are corrected (`scripts/build-kernel.sh`, `--device star2lte|starlte`, `stararch.rescue=1`)
+- CI packaging checks: `bash -n` now checks each build script in a loop (`bash -n` with several files only parses the first one); the battery-guard smoke check no longer greps for stale output text and simply requires exit code 0
+
 ## Unreleased (polish, 2027-01-01)
 - GTK 3 defaults: `gtk-xft-rgba=grayscale` is not a valid value (GTK accepts rgb/bgr/vrgb/none), so the setting was ignored; grayscale antialiasing is now set with `gtk-xft-rgba=none` plus `gtk-xft-antialias=1`
 - `stararch-health` now re-applies the optional CPU cap from `/etc/default/stararch-power` every 30 s if something raised `scaling_max_freq` above it (the one-shot boot service could not catch later changes). It only lowers limits, never raises them
