@@ -24,7 +24,7 @@ Tested on a single phone. "Builds in CI" does not mean "works on hardware".
 |---|---|
 | Boot into Arch Linux ARM | works |
 | Phosh interface | works |
-| StarArch Phosh (StarArch theme, guarded session, fallback desktop, `stararch-phosh-ctl`) | experimental, unverified (built on Phosh/Phoc) |
+| StarArch Phosh (StarArch theme at scale 3, guarded session, fallback desktop, `stararch-phosh-ctl`) | experimental, unverified (built on Phosh/Phoc) |
 | Wi-Fi | worked on an earlier build; the new firmware loading from `VENDOR` is not yet tested on hardware |
 | GNSS / GPS | BLOCKED_BY_NO_MAINLINE_DRIVER: BCM4775 sensor hub, no mainline SPI driver |
 | Accelerometer, gyroscope, compass, light, proximity, pressure | BLOCKED_BY_NO_MAINLINE_DRIVER: BCM4775 sensor hub, no mainline driver; IIO + drivers + iio-sensor-proxy are installed and ready |
@@ -32,8 +32,8 @@ Tested on a single phone. "Builds in CI" does not mean "works on hardware".
 | Fingerprint | BLOCKED_BY_BLOB: vendor HAL / TrustZone, no native driver |
 | Camera (main and selfie) | BLOCKED_BY_BLOB + BLOCKED_BY_NO_MAINLINE_DRIVER: no Exynos9810 FIMC-IS/CSIS mainline driver, proprietary ISP/sensor firmware |
 | Flash / torch | UNVERIFIED: needs LED class device; no mainline MAX77705 LED/flash driver |
-| CPU frequency (schedutil, EAS), thermal guard, battery guard, zram | experimental, unverified |
-| GPU (Panfrost, Mali-G72), devfreq simple_ondemand | experimental, unverified; no overclock |
+| CPU frequency (schedutil, EAS), `stararch-power` boost switch, thermal guard, battery guard, zram | experimental, unverified; boost off by default (safe limits 2327/1499 MHz) |
+| GPU (Panfrost, Mali-G72), devfreq simple_ondemand with 20 ms polling | experimental, unverified; no overclock, stock max 572 MHz |
 | Video playback | software H.264/H.265/VP9 through ffmpeg/mpv; hardware decode BLOCKED (no MFC driver/node) |
 | Video hardware decode (Exynos9810 MFC) | BLOCKED_BY_NO_MAINLINE_DRIVER: no MFC board node/driver; no blob added |
 | Display scale 3x in Phoc (`/etc/phosh/phoc.ini`, adjustable), manual rotation | experimental, unverified (`stararch-phosh-ctl scale`, `stararch-rotate`) |
@@ -45,6 +45,35 @@ Tested on a single phone. "Builds in CI" does not mean "works on hardware".
 | System stability (journald 100M, coredump limit, oomd, fstrim, watchdog, health guard, boot guard, panic on oops/lockup) | configured, needs real S9+ test |
 | GNOME Settings and Software | planned |
 | Cellular modem | out of scope |
+
+## <img src="assets/icons/open-source.svg" width="28" align="center" alt=""> Changes in this build
+
+- **Phosh UI:** Phoc runs at scale 3 through `/etc/phosh/phoc.ini`
+  (`sudo stararch-phosh-ctl scale 1..4` changes it). The theme uses the real
+  Phosh widget names and covers the top panel, quick settings, notification
+  cards, status pages, lockscreen clock/date/icons and app grid. GTK 3 apps
+  use `Adwaita-dark`; GTK 4 apps keep the Arch blue accent. The lock screen
+  wallpaper has a bottom shade behind the keypad.
+- **Phosh default settings:** every installed app shows in the app grid
+  (`app-filter-mode=[]`), Rotate screen is in the favourites, media automount
+  is on, Squeekboard height is standard, suspend stays off and notifications
+  show on the lock screen. `stararch-phosh-ctl status` shows scale, colour
+  theme, compositor mode, temperature and battery.
+- **CPU and GPU performance:** GPU devfreq polls every 20 ms, so it reaches
+  the stock 572 MHz faster. The thermal guard caps to 90% of stock max at
+  75C (2327 MHz stays available) and to 80% at 85C. `sudo stararch-power
+  boost on` releases the stock CPU maxima (2704/1794 MHz); it is off by
+  default because those steps are not fully validated on this phone.
+- **Firmware (Wi-Fi):** the initramfs rewrites the firmware links to the real
+  `/vendor/...` paths after `switch_root`, so Wi-Fi firmware from `VENDOR`
+  loads. `/vendor/etc/wifi` is also searched, and `stararch-doctor` lists it.
+- **Stability fixes:** battery guard finds charging from status and online
+  state, re-applies the 80% limit and clears its warning; `stararch-rotate`
+  asks `wlr-randr` before it switches; the Bluetooth service waits longer
+  and restarts less often; the charge CPU cap only lowers limits; the USB
+  gadget exits cleanly when no UDC exists; `stararch-health` re-applies the
+  optional CPU cap on every pass; the kernel build keeps `REF_OVERRIDE` safe
+  with `set -u`.
 
 ## <img src="assets/icons/kernel.svg" width="28" align="center" alt=""> How it works
 
@@ -132,8 +161,9 @@ Arch Linux ARM repos carry them.
 - Explicit sync support (`DMA_SHARED_BUFFER`, `SYNC_FILE`) is enabled.
 - A hung Panfrost job is reset by the kernel and logged to the journal. A
   hard wedge is caught by the hardware watchdog (`RuntimeWatchdogSec=60`).
-- Display uses 2x scaling on 1440x2960, with fractional scaling off. Manual
-  rotation uses `wlr-randr`:
+- Display uses scale 3 in Phoc (`/etc/phosh/phoc.ini`) on the 1440x2960
+  panel. Change it with `sudo stararch-phosh-ctl scale`. Manual rotation
+  uses `wlr-randr`:
 
 ```sh
 stararch-rotate portrait      # native portrait
@@ -280,7 +310,7 @@ Test with `scripts/test-video.sh` and `scripts/test-stability.sh --full`.
 
 ## <img src="assets/icons/terminal.svg" width="28" align="center" alt=""> First login
 
-**Default password for `root` and `stararch` is **1234**, and SSH password login is enabled.**
+**Default password for `root` and `stararch` is `1234`, and SSH password login is enabled.**
 **Change it right away with `passwd` (for both users), before putting the phone on a network you do not trust.**
 
 ## <img src="assets/icons/gpu.svg" width="28" align="center" alt=""> Build it yourself
