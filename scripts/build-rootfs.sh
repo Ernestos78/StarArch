@@ -498,6 +498,9 @@ ConditionPathExists=!/var/lib/stararch/growfs.done
 
 [Service]
 Type=oneshot
+# First-boot resize2fs of a large USERDATA can take longer than the default
+# 45 s start timeout; give it 10 minutes.
+TimeoutStartSec=600
 ExecStart=/usr/local/sbin/stararch-growfs
 ExecStartPost=/bin/mkdir -p /var/lib/stararch
 ExecStartPost=/bin/touch /var/lib/stararch/growfs.done
@@ -675,6 +678,12 @@ grep -q "color-scheme='prefer-dark'" "$MNT/etc/dconf/db/local.d/00-stararch" || 
 [ -s "$MNT/home/stararch/.config/gtk-3.0/gtk.css" ] || { echo "GTK3 theme not installed in user config" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/home/stararch/.config/gtk-4.0/gtk.css" ] || { echo "GTK4 theme not installed in user config" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/etc/gtk-3.0/settings.ini" ] || { echo "missing /etc/gtk-3.0/settings.ini" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/usr/share/backgrounds/stararch-lockscreen.svg" ] || { echo "missing StarArch lockscreen wallpaper" >&2; umount "$MNT"; exit 1; }
+grep -q 'sm/puri/phosh' "$MNT/etc/dconf/db/local.d/00-stararch" || { echo "missing Phosh favorites defaults" >&2; umount "$MNT"; exit 1; }
+grep -q 'show-battery-percentage=true' "$MNT/etc/dconf/db/local.d/00-stararch" || { echo "missing battery percentage default" >&2; umount "$MNT"; exit 1; }
+grep -q 'GSK_RENDERER=gl' "$MNT/etc/environment.d/50-stararch-wayland.conf" || { echo "missing GSK_RENDERER=gl" >&2; umount "$MNT"; exit 1; }
+grep -q 'TimeoutStartSec=600' "$MNT/etc/systemd/system/stararch-growfs.service" || { echo "growfs timeout missing" >&2; umount "$MNT"; exit 1; }
+grep -q 'min_free_kbytes=32768' "$MNT/etc/sysctl.d/60-stararch.conf" || { echo "missing min_free_kbytes tuning" >&2; umount "$MNT"; exit 1; }
 if [ -e "$MNT/usr/lib/firmware/mfc_fw.bin" ]; then echo "ERROR: MFC firmware blob must not be in rootfs image" >&2; umount "$MNT"; exit 1; fi
 for bin in gnome-control-center gnome-software; do
 	if [ -x "$MNT/usr/bin/$bin" ]; then

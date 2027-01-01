@@ -148,13 +148,22 @@ StarArch keeps Phosh, Phoc and Squeekboard (the stack that works on the
 phone), and adds its own interface layer on top:
 
 - **Look:** flat black AMOLED panels, Arch blue accent (`#1793d1`) and
-  finger-sized quick settings, switches and sliders. The theme is in
-  `/usr/share/stararch/phosh/` and is installed into the user's GTK 3 and
-  GTK 4 config. GTK 4 apps get the same accent and keep dark/light mode.
+  finger-sized quick settings, switches and sliders. The theme overrides
+  Phosh's own colour variables (`@phosh_bg_color`, `@phosh_notification_bg_color`,
+  `@phosh_button_bg_color`, ...), so the top panel, quick settings,
+  notification cards, status pages and lockscreen change together. The theme
+  is in `/usr/share/stararch/phosh/` and is installed into the user's GTK 3
+  and GTK 4 config. GTK 4 apps get the same accent and keep dark/light mode.
   Reset it with `stararch-phosh-ctl theme-reset`.
-- **Defaults:** dark colour scheme, 24-hour clock with date, notifications on
-  the lock screen, grayscale font smoothing for the Pentile panel, and the
-  GNOME power plugin told not to suspend.
+- **Wallpapers:** `stararch.svg` for the home screen and a dark
+  `stararch-lockscreen.svg` (StarArch mark on a deep blue gradient) for the
+  lock screen.
+- **Defaults:** dark colour scheme, 24-hour clock with date, battery
+  percentage in the top bar, lock screen with immediate lock, on-screen
+  keyboard enabled, favourites (Files, Console, browser, Settings, Mobile
+  Settings) and the app grid shows all installed apps. Notifications are on
+  the lock screen, font smoothing is grayscale for the Pentile panel, and the
+  GNOME power plugin is told not to suspend.
 - **Guarded session:** greetd starts `stararch-phosh-session` instead of
   `phosh-session`. It waits for `/dev/dri/card0`, restores the saved manual
   rotation, retries a quick Phosh crash with backoff, and after three quick
@@ -221,10 +230,14 @@ Test with `scripts/test-video.sh` and `scripts/test-stability.sh --full`.
   (`stararch-boot-ok.service`). Three quick Phosh crashes do the same without
   a reboot. Clear it with `stararch-phosh-ctl safe-mode off`.
 - **Fewer stalls:** bounded dirty writeback (16 MB background / 64 MB hard
-  limit), `watermark_scale_factor=125`, the UFS disk on `mq-deadline` with a
-  shallow queue, and a 20 s device timeout. journald keeps 100 MB on disk and
-  at most 32 MB in RAM; `systemd-pstore` stores crash logs; `systemd-timesyncd`
-  keeps the clock (and TLS) correct.
+  limit), `watermark_scale_factor=125`, `vm.min_free_kbytes=32768`, the UFS
+  disk on `mq-deadline` with a shallow queue, and a 20 s device timeout.
+  journald keeps 100 MB on disk and at most 32 MB in RAM; `systemd-pstore`
+  stores crash logs; `systemd-timesyncd` keeps the clock (and TLS) correct.
+  The first-boot filesystem grow gets 10 minutes instead of 45 s.
+- **Diagnostics:** `stararch-doctor --full` shows boot time
+  (`systemd-analyze time`), previous-boot error-priority journal lines, Phosh
+  session state, theme, safe mode, watchdog and health state.
 - **Restart instead of giving up:** greetd always restarts; NetworkManager,
   Bluetooth, PipeWire, WirePlumber and PipeWire-Pulse restart on failure.
 - **Suspend is not enabled.** Suspend/resume is broken in the reference port,

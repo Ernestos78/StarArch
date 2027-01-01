@@ -53,7 +53,7 @@ env:
   KERNEL_COMMIT: 8cd9520d35a6c38db6567e97dd93b1f11f185dc6
   KERNEL_URL: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
   BOOT_PARTITION_BYTES: '57671680'
-  STARARCH_SPEC_SHA256: 477d3689d742ae3955fb8128c9cc44907c496e226a93fe2654086798eb8372ac
+  STARARCH_SPEC_SHA256: 4d47829885b01dc7269268108053ad79184d8aff0f6765bc81ba43761308e11e
 
 jobs:
   # ---------------------------------------------------------------- rootfs ---
@@ -436,6 +436,7 @@ jobs:
           sh rootfs/overlay/usr/local/bin/stararch-phosh-ctl --help 2>&1 | grep -q 'stararch-phosh-ctl status'
           sh -n scripts/test-sensors.sh scripts/test-camera.sh scripts/test-stability.sh scripts/test-video.sh
           python3 -c "import json; json.load(open('rootfs/overlay/etc/firefox/policies/policies.json')); print('firefox policies JSON ok')"
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('rootfs/overlay/usr/share/backgrounds/stararch-lockscreen.svg'); print('lockscreen svg ok')"
           sh scripts/test-video.sh --quick | grep -q 'VIDEO_TEST_DONE'
           STARARCH_THERMAL_ONCE=1 sh rootfs/overlay/usr/local/sbin/stararch-thermal | grep -q 'thermal guard started'
           STARARCH_BATTERY_ONCE=1 sh rootfs/overlay/usr/local/sbin/stararch-battery-guard | grep -q 'battery guard' || true
@@ -530,6 +531,12 @@ jobs:
           test -s "$MNT/etc/sysctl.d/60-stararch.conf"
           test -s "$MNT/etc/systemd/coredump.conf.d/60-stararch.conf"
           test -s "$MNT/etc/systemd/system.conf.d/60-stararch-watchdog.conf"
+          test -s "$MNT/usr/share/backgrounds/stararch-lockscreen.svg"
+          grep -q 'sm/puri/phosh' "$MNT/etc/dconf/db/local.d/00-stararch"
+          grep -q 'show-battery-percentage=true' "$MNT/etc/dconf/db/local.d/00-stararch"
+          grep -q 'GSK_RENDERER=gl' "$MNT/etc/environment.d/50-stararch-wayland.conf"
+          grep -q 'TimeoutStartSec=600' "$MNT/etc/systemd/system/stararch-growfs.service"
+          grep -q 'min_free_kbytes=32768' "$MNT/etc/sysctl.d/60-stararch.conf"
           grep -q 'SystemMaxUse=100M' "$MNT/etc/systemd/journald.conf.d/50-stararch.conf"
           test -s "$MNT/etc/NetworkManager/conf.d/60-stararch-stability.conf"
           grep -q 'scaling-factor=uint32 2' "$MNT/etc/dconf/db/local.d/00-stararch"

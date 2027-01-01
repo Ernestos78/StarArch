@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (StarArch Phosh round 2, 2027-01-01)
+- UI: Phosh theme now overrides Phosh's own `@phosh_*` colour variables (`phosh_fg_color`, `phosh_bg_color`, `phosh_button_bg_color`, `phosh_notification_bg_color`, `phosh_action_bg_color`, `phosh_activity_bg_color`, borders, emergency button), so top panel, quick settings, notification cards, status pages and lockscreen change together; real selectors (`phosh-top-panel-bg`, `phosh-lockscreen-bg`, `.phosh-topbar-button`, `#phosh-lockscreen-clock`, `#phosh-lockscreen-date`)
+- UI: new dark lock screen wallpaper `stararch-lockscreen.svg`; dconf sets it for the lock screen
+- UI: dconf defaults: battery percentage in the top bar, lock enabled with no delay, on-screen keyboard enabled, idle dimming, Phosh favourites (Files, Console, browser, Settings, Mobile Settings), app filter off (all installed apps in the grid)
+- UI: `GSK_RENDERER=gl` for GTK4 apps (OpenGL ES on Panfrost, no Vulkan probe); session wrapper sets it and exports a usable PATH/XDG_RUNTIME_DIR
+- Stability: `stararch-thermal` respects the optional `/etc/default/stararch-power` CPU cap when it removes its 80% hot throttle
+- Stability: `vm.min_free_kbytes=32768`; first-boot growfs unit gets `TimeoutStartSec=600`; fallback Weston runs with `weston --no-config` (no version-specific shell flag)
+- Diagnostics: `stararch-doctor --full` shows boot time and previous-boot error-priority journal lines; `test-stability.sh` checks the systemd watchdog, persistent journald and time sync
+- Build checks: lock screen wallpaper, Phosh favourites, battery percentage, `GSK_RENDERER=gl`, growfs timeout and `min_free_kbytes` are verified in the rootfs image and package
+
 ## Unreleased (StarArch Phosh and stability, 2027-01-01)
 - UI: StarArch Phosh theme (GTK3 shell: black AMOLED panels, Arch blue accent, finger-sized quick settings; GTK4 accent for libadwaita apps), GTK3 grayscale font settings for the Pentile panel
 - UI: dconf defaults: dark scheme, 24-hour clock with date, lock-screen notifications, privacy defaults, GNOME power plugin told not to suspend (suspend stays disabled)
