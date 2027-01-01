@@ -1,8 +1,44 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { LineEdit } from "std-widgets.slint";
-import { Theme, Card, Button, Backgrounds, Backdrop } from "theme.slint";
+import { Theme, Card, Button, Level, Backgrounds, Backdrop } from "theme.slint";
 
-component SettingsView inherits Rectangle {
+// A titled list of rows in one surface, as in phone settings.
+component Section inherits VerticalLayout {
+    in property <string> title;
+    spacing: 10px;
+    padding-top: 14px;
+    Text { x: 20px; text: root.title; color: Theme.dim; font-size: 22px; font-weight: 600; }
+    Card {
+        clip: true;
+        VerticalLayout { @children }
+    }
+}
+
+component Row inherits Rectangle {
+    in property <string> label;
+    in property <string> detail;
+    in property <string> value;
+    in property <bool> has-switch;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback tapped;
+    callback toggled;
+    height: 104px;
+    background: press.pressed ? Theme.raised : transparent;
+    press := TouchArea { clicked => { root.tapped(); } }
+    Text { x: 28px; y: root.detail == "" ? (parent.height - self.height) / 2 : 20px; text: root.label; color: Theme.text; font-size: 26px; }
+    if root.detail != "": Text { x: 28px; y: 60px; width: parent.width - 180px; text: root.detail; color: Theme.dim; font-size: 20px; overflow: elide; }
+    if root.value != "": Text { x: parent.width - self.width - 28px; text: root.value; color: Theme.dim; font-size: 23px; vertical-alignment: center; height: parent.height; }
+    if root.has-switch: Rectangle {
+        x: parent.width - self.width - 28px; y: (parent.height - self.height) / 2; width: 84px; height: 48px;
+        border-radius: 24px; background: root.on ? Theme.accent : Theme.raised;
+        opacity: root.enabled ? 1 : 0.35;
+        Rectangle { x: root.on ? 40px : 4px; y: 4px; width: 40px; height: 40px; border-radius: 20px; background: white; animate x { duration: 120ms; } }
+        TouchArea { enabled: root.enabled; clicked => { root.toggled(); } }
+    }
+}
+
+component SettingsView inherits Flickable {
     in property <int> background-index;
     callback pick-background(int);
     in property <int> battery;
@@ -19,94 +55,82 @@ component SettingsView inherits Rectangle {
     callback set-volume(int);
     callback toggle-bluetooth;
     callback open-bluetooth;
+    in property <int> timeout;
+    callback pick-timeout(int);
+    in property <string> system-name;
+    in property <string> kernel;
+    in property <string> memory;
+    in property <string> storage;
+    callback ask-power(bool);
 
-    VerticalLayout {
-        padding: 32px;
-        spacing: 20px;
+    viewport-width: self.width;
+    viewport-height: content.preferred-height;
+
+    content := VerticalLayout {
+        width: root.width;
+        padding: 28px;
+        spacing: 12px;
         alignment: start;
         Text { text: "Setări"; color: Theme.text; font-size: 48px; font-weight: 700; }
-        Card {
-            height: 150px;
-            Text { x: 28px; y: 24px; text: "Luminozitate"; color: Theme.text; font-size: 26px; }
-            Text { x: parent.width - self.width - 28px; y: 24px; text: root.brightness + "%"; color: Theme.dim; font-size: 24px; }
-            track := Rectangle {
-                x: 28px; y: 88px; width: parent.width - 56px; height: 36px;
-                border-radius: 18px; background: Theme.line;
-                Rectangle {
-                    x: 0; width: max(36px, parent.width * root.brightness / 100);
-                    border-radius: 18px; background: Theme.accent;
-                }
-                drag := TouchArea {
-                    // Never below 5 %, so the screen cannot go black.
-                    function pick() {
-                        root.set-brightness(clamp(round(self.mouse-x / self.width * 100), 5, 100));
-                    }
-                    clicked => { self.pick(); }
-                    moved => { if self.pressed { self.pick(); } }
-                }
+        Section {
+            title: "Conexiuni";
+            Row {
+                label: "Wi-Fi";
+                detail: root.wifi-on ? (root.network == "" ? "Neconectat" : root.network) : "Oprit";
+                has-switch: true; on: root.wifi-on;
+                tapped => { root.open-networks(); }
+                toggled => { root.toggle-wifi(); }
+            }
+            Row {
+                label: "Bluetooth";
+                detail: !root.bt-present ? "Indisponibil" : root.bt-on ? "Pornit" : "Oprit";
+                has-switch: true; on: root.bt-on; enabled: root.bt-present;
+                tapped => { root.open-bluetooth(); }
+                toggled => { root.toggle-bluetooth(); }
             }
         }
-        Card {
-            height: 120px;
-            TouchArea { width: parent.width - 150px; x: 0; clicked => { root.open-networks(); } }
-            Text { x: 28px; y: 24px; text: "Wi-Fi  ›"; color: Theme.text; font-size: 26px; }
-            Text { x: 28px; y: 66px; text: root.wifi-on ? (root.network == "" ? "Neconectat" : root.network) : "Oprit"; color: Theme.dim; font-size: 22px; }
-            Rectangle {
-                x: parent.width - self.width - 28px; y: 36px; width: 92px; height: 48px;
-                border-radius: 24px; background: root.wifi-on ? Theme.accent : Theme.line;
-                Rectangle { x: root.wifi-on ? 48px : 4px; y: 4px; width: 40px; height: 40px; border-radius: 20px; background: white; }
-                TouchArea { clicked => { root.toggle-wifi(); } }
-            }
-        }
-        Card {
-            height: 120px;
-            Text { x: 28px; y: 24px; text: "Baterie"; color: Theme.text; font-size: 26px; }
-            Text { x: 28px; y: 66px; text: root.battery-state; color: Theme.dim; font-size: 22px; }
-            Text { x: parent.width - self.width - 28px; y: 36px; text: root.battery < 0 ? "--" : root.battery + "%"; color: Theme.text; font-size: 40px; font-weight: 700; }
-        }
-        Card {
-            height: 130px;
-            Text { x: 28px; y: 18px; text: "Sunet"; color: Theme.text; font-size: 26px; }
-            Text { x: parent.width - self.width - 28px; y: 18px; text: root.volume < 0 ? "indisponibil" : root.volume + "%"; color: Theme.dim; font-size: 24px; }
-            Rectangle {
-                x: 28px; y: 74px; width: parent.width - 56px; height: 36px; border-radius: 18px; background: Theme.line;
-                Rectangle { x: 0; width: parent.width * max(0, root.volume) / 100; border-radius: 18px; background: Theme.accent; }
-                TouchArea {
-                    enabled: root.volume >= 0;
-                    function pick() { root.set-volume(clamp(round(self.mouse-x / self.width * 100), 0, 100)); }
-                    clicked => { self.pick(); }
-                    moved => { if self.pressed { self.pick(); } }
+        Level { label: "Luminozitate"; value: root.brightness; minimum: 5; picked(v) => { root.set-brightness(v); } }
+        Level { label: "Sunet"; value: root.volume; picked(v) => { root.set-volume(v); } }
+        Section {
+            title: "Ecranul se stinge după";
+            HorizontalLayout {
+                padding: 16px;
+                spacing: 10px;
+                for seconds[i] in [30, 60, 300, 0]: Button {
+                    label: ["30 s", "1 min", "5 min", "Niciodată"][i];
+                    primary: root.timeout == seconds;
+                    tapped => { root.pick-timeout(seconds); }
                 }
             }
         }
-        Card {
-            height: 120px;
-            TouchArea { x: 0; width: parent.width - 150px; clicked => { root.open-bluetooth(); } }
-            Text { x: 28px; y: 24px; text: "Bluetooth  ›"; color: Theme.text; font-size: 26px; }
-            Text { x: 28px; y: 66px; text: !root.bt-present ? "Indisponibil" : root.bt-on ? "Pornit" : "Oprit"; color: Theme.dim; font-size: 22px; }
+        Section {
+            title: "Fundal";
             Rectangle {
-                x: parent.width - self.width - 28px; y: 36px; width: 92px; height: 48px;
-                border-radius: 24px; background: root.bt-on ? Theme.accent : Theme.line;
-                Rectangle { x: root.bt-on ? 48px : 4px; y: 4px; width: 40px; height: 40px; border-radius: 20px; background: white; }
-                TouchArea { enabled: root.bt-present; clicked => { root.toggle-bluetooth(); } }
+                height: 122px;
+                for c[i] in Backgrounds.mid: Rectangle {
+                    x: 20px + i * 106px; y: 16px; width: 90px; height: 90px; border-radius: 16px;
+                    background: c;
+                    border-width: root.background-index == i ? 4px : 1px;
+                    border-color: root.background-index == i ? Theme.accent : #ffffff40;
+                    TouchArea { clicked => { root.pick-background(i); } }
+                }
             }
+            Row { label: "Poza ta"; detail: "Fișiere → ⋮ → Fundal"; }
         }
-        Card {
-            height: 190px;
-            Text { x: 28px; y: 24px; text: "Fundal"; color: Theme.text; font-size: 26px; }
-            Text { x: parent.width - self.width - 28px; y: 28px; text: "Poza: Fișiere → ⋮ → Fundal"; color: Theme.dim; font-size: 19px; }
-            for c[i] in Backgrounds.mid: Rectangle {
-                x: 28px + i * 108px; y: 76px; width: 90px; height: 90px; border-radius: 26px;
-                background: @linear-gradient(160deg, Backgrounds.top[i] 0%, c 55%, Backgrounds.bottom[i] 100%);
-                border-width: root.background-index == i ? 4px : 1px;
-                border-color: root.background-index == i ? white : Theme.line;
-                TouchArea { clicked => { root.pick-background(i); } }
-            }
+        Section {
+            title: "Despre telefon";
+            Row { label: "Model"; value: "Galaxy S9+"; }
+            Row { label: "Sistem"; value: root.system-name; }
+            Row { label: "Kernel"; value: root.kernel; }
+            Row { label: "Memorie"; value: root.memory; }
+            Row { label: "Spațiu liber"; value: root.storage; }
+            Row { label: "Baterie"; detail: root.battery-state; value: root.battery < 0 ? "--" : root.battery + "%"; }
         }
-        Card {
-            height: 120px;
-            Text { x: 28px; y: 24px; text: "Despre"; color: Theme.text; font-size: 26px; }
-            Text { x: 28px; y: 66px; text: "StarArch pentru Galaxy S9+ (SM-G965F)"; color: Theme.dim; font-size: 22px; }
+        HorizontalLayout {
+            padding-top: 14px;
+            spacing: 12px;
+            Button { label: "Repornește"; tapped => { root.ask-power(false); } }
+            Button { label: "Oprește"; tapped => { root.ask-power(true); } }
         }
     }
 }
@@ -142,9 +166,25 @@ export component SettingsWindow inherits Window {
     callback toggle-bluetooth;
     callback scan-bluetooth;
     callback connect-bluetooth(int);
+    in property <int> timeout: 60;
+    callback pick-timeout(int);
+    in property <string> system-name;
+    in property <string> kernel;
+    in property <string> memory;
+    in property <string> storage;
+    callback power(bool);
+    property <bool> confirming;
+    property <bool> off;
 
     Backdrop { index: root.background-index; picture: root.picture; }
     SettingsView {
+        timeout: root.timeout;
+        pick-timeout(v) => { root.pick-timeout(v); }
+        system-name: root.system-name;
+        kernel: root.kernel;
+        memory: root.memory;
+        storage: root.storage;
+        ask-power(v) => { root.off = v; root.confirming = true; }
         battery: root.battery;
         battery-state: root.battery-state;
         brightness: root.brightness;
@@ -207,6 +247,23 @@ export component SettingsWindow inherits Window {
                 x: 24px; y: i * 100px; width: root.width - 48px; height: 90px;
                 Text { x: 28px; width: parent.width - 56px; text: name; color: Theme.text; font-size: 28px; overflow: elide; vertical-alignment: center; }
                 TouchArea { clicked => { root.connect-bluetooth(i); } }
+            }
+        }
+    }
+
+    if root.confirming: Rectangle {
+        background: #000000cc;
+        TouchArea { }
+        Card {
+            x: 32px; y: (parent.height - self.height) / 2; width: parent.width - 64px; height: 230px;
+            VerticalLayout {
+                padding: 24px; spacing: 24px;
+                Text { text: root.off ? "Oprești telefonul?" : "Repornești telefonul?"; color: Theme.text; font-size: 30px; horizontal-alignment: center; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Button { label: "Anulează"; tapped => { root.confirming = false; } }
+                    Button { label: root.off ? "Oprește" : "Repornește"; primary: true; tapped => { root.confirming = false; root.power(root.off); } }
+                }
             }
         }
     }

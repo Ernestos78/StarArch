@@ -86,6 +86,65 @@ fn run(cmd: &mut Command) {
     }
 }
 
+fn idle_file() -> PathBuf {
+    crate::home().join(".config/stararch/idle")
+}
+
+/// Seconds without input before the screen goes off; 0 means never.
+pub fn idle_seconds() -> u32 {
+    read(idle_file()).and_then(|v| v.parse().ok()).unwrap_or(60)
+}
+
+/// Save the timeout and restart `stararch-power`, which the session starts again.
+pub fn set_idle_seconds(seconds: u32) {
+    let file = idle_file();
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if std::fs::write(file, seconds.to_string()).is_ok() {
+        run(Command::new("pkill").args(["-x", "stararch-power"]));
+    }
+}
+
+/// Reboot or power off through logind.
+pub fn power(off: bool) {
+    run(Command::new("systemctl").arg(if off { "poweroff" } else { "reboot" }));
+}
+
+/// System name, kernel, memory and free space, for the About section.
+pub fn about() -> [String; 4] {
+    let name = read("/etc/os-release")
+        .and_then(|t| {
+            t.lines().find_map(|l| {
+                Some(
+                    l.strip_prefix("PRETTY_NAME=")?
+                        .trim_matches('"')
+                        .to_string(),
+                )
+            })
+        })
+        .unwrap_or_default();
+    let kernel = read("/proc/sys/kernel/osrelease").unwrap_or_default();
+    let memory = read("/proc/meminfo")
+        .and_then(|t| gigabytes(&t))
+        .unwrap_or_default();
+    let free = output("df", &["-h", "--output=avail", "/"])
+        .and_then(|t| Some(t.lines().nth(1)?.trim().to_string()))
+        .unwrap_or_default();
+    [name, kernel, memory, free]
+}
+
+fn gigabytes(meminfo: &str) -> Option<String> {
+    let kb: f64 = meminfo
+        .lines()
+        .find_map(|l| l.strip_prefix("MemTotal:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
+    Some(format!("{:.1} GB", kb / 1024.0 / 1024.0))
+}
+
 #[derive(Default)]
 pub struct Wifi {
     pub on: bool,
@@ -275,6 +334,14 @@ mod tests {
         assert_eq!(
             super::mount_point(m, "/dev/mmcblk0p1"),
             Some("/run/media/u/MY SD".into())
+        );
+    }
+
+    #[test]
+    fn reads_total_memory() {
+        assert_eq!(
+            super::gigabytes("MemTotal:  6291456 kB\n"),
+            Some("6.0 GB".into())
         );
     }
 

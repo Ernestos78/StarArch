@@ -103,7 +103,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let seconds: u32 = std::env::var("STARARCH_IDLE_SECS")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(60);
+        .unwrap_or_else(stararch_shell::system::idle_seconds);
     if seconds > 0 {
         notifier.get_idle_notification(seconds.saturating_mul(1000), &seat, &qh, ());
     }

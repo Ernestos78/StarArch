@@ -180,6 +180,21 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     });
 
+    ui.set_timeout(system::idle_seconds() as i32);
+    let weak = ui.as_weak();
+    ui.on_pick_timeout(move |seconds| {
+        system::set_idle_seconds(seconds.max(0) as u32);
+        if let Some(ui) = weak.upgrade() {
+            ui.set_timeout(seconds);
+        }
+    });
+    ui.on_power(system::power);
+    let [name, kernel, memory, storage] = system::about();
+    ui.set_system_name(name.into());
+    ui.set_kernel(kernel.into());
+    ui.set_memory(memory.into());
+    ui.set_storage(storage.into());
+
     refresh(&ui);
     let weak = ui.as_weak();
     let timer = slint::Timer::default();
