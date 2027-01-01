@@ -353,7 +353,10 @@ cfg --set-str LOCALVERSION "-stararch"
 # The watchdog is armed by uniLoader and again by the clock-gates node, then
 # taken over by s3c2410_wdt (tmr_atboot). The kernel pets it until userspace
 # opens /dev/watchdog, so a wedged kernel resets into the fallback target.
-CMDLINE="console=tty0 console=ramoops-1 loglevel=7 panic=5 keep_bootcon maxcpus=8 cpufreq.default_governor=schedutil s9p_vendor_m3_defaults s3c2410_wdt.tmr_atboot=1 s3c2410_wdt.tmr_margin=60${EXTRA:+ $EXTRA}"
+# oops=panic + panic=5: an oops or lockup reboot cleanly into the fallback
+# target (recovery) with the backtrace kept in ramoops, instead of limping on
+# in a broken state. hung_task_panic=1 catches a task stuck in D state.
+CMDLINE="console=tty0 console=ramoops-1 loglevel=7 panic=5 oops=panic hung_task_panic=1 keep_bootcon maxcpus=8 cpufreq.default_governor=schedutil s9p_vendor_m3_defaults s3c2410_wdt.tmr_atboot=1 s3c2410_wdt.tmr_margin=60${EXTRA:+ $EXTRA}"
 cfg --set-str CMDLINE "$CMDLINE"
 make -s O=out olddefconfig
 if [ -n "$WLAN" ]; then
@@ -390,12 +393,20 @@ if [ -n "$GPU" ]; then
 	grep -E '^CONFIG_DEVFREQ_GOV_(SIMPLE_ONDEMAND|PERFORMANCE)=' out/.config || true
 fi
 grep -qx 'CONFIG_HZ=300' out/.config || { echo "ERROR: CONFIG_HZ must be 300" >&2; exit 1; }
-for sym in THERMAL CPU_THERMAL ENERGY_MODEL WATCHDOG S3C2410_WATCHDOG ZRAM ZRAM_BACKEND_ZSTD; do
+for sym in THERMAL CPU_THERMAL ENERGY_MODEL WATCHDOG S3C2410_WATCHDOG ZRAM ZRAM_BACKEND_ZSTD PSTORE PSTORE_RAM; do
 	grep -Eq "^CONFIG_${sym}=[ym]$" out/.config || {
 		echo "ERROR: required stability kernel option CONFIG_${sym} is not enabled" >&2
 		exit 1
 	}
 done
+if [ -n "$LOCKUP" ]; then
+	for sym in SOFTLOCKUP_DETECTOR HARDLOCKUP_DETECTOR BOOTPARAM_SOFTLOCKUP_PANIC BOOTPARAM_HARDLOCKUP_PANIC; do
+		grep -qx "CONFIG_${sym}=y" out/.config || {
+			echo "ERROR: required lockup-panic kernel option CONFIG_${sym} is not enabled" >&2
+			exit 1
+		}
+	done
+fi
 if [ "$HAS_EXYNOS_MFC" = 1 ]; then
 	grep -Eq '^CONFIG_VIDEO_EXYNOS_MFC=[ym]$' out/.config || {
 		echo "WARNING: VIDEO_EXYNOS_MFC exists but is not enabled (missing dependency)" >&2

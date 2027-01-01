@@ -227,6 +227,7 @@ jobs:
           bash scripts/build-kernel.sh stararch-star2lte-boot \
             --device star2lte \
             --fallback recovery \
+            --lockup \
             --power --touch --cpufreq --wlan --sensors "${GPU_FLAGS[@]}"
           cp out/stararch-star2lte-boot.img build/boot-s9plus.img
           cp out/stararch-star2lte-boot.config build/boot-s9plus.config 2>/dev/null || true
@@ -249,9 +250,14 @@ jobs:
           for sym in IIO IIO_SYSFS_TRIGGER IIO_ST_LSM6DSX IIO_ST_LSM6DSX_I2C AK8975 IIO_ST_PRESS \
             IIO_ST_PRESS_I2C NFC NFC_NXP_NCI NFC_NXP_NCI_I2C LEDS_CLASS THERMAL CPU_THERMAL \
             PM_DEVFREQ DEVFREQ_GOV_SIMPLE_ONDEMAND ENERGY_MODEL DMA_SHARED_BUFFER SYNC_FILE \
-            WATCHDOG S3C2410_WATCHDOG ZRAM ZRAM_BACKEND_ZSTD; do
+            WATCHDOG S3C2410_WATCHDOG ZRAM ZRAM_BACKEND_ZSTD PSTORE PSTORE_RAM; do
             grep -Eq "^CONFIG_${sym}=[ym]$" build/boot-s9plus.config || { echo "ERROR: CONFIG_${sym} missing"; exit 1; }
           done
+          for sym in SOFTLOCKUP_DETECTOR HARDLOCKUP_DETECTOR BOOTPARAM_SOFTLOCKUP_PANIC BOOTPARAM_HARDLOCKUP_PANIC; do
+            grep -qx "CONFIG_${sym}=y" build/boot-s9plus.config || { echo "ERROR: CONFIG_${sym} missing"; exit 1; }
+          done
+          grep -q 'oops=panic' build/boot-s9plus.cmdline || { echo "ERROR: cmdline needs oops=panic"; exit 1; }
+          grep -q 'hung_task_panic=1' build/boot-s9plus.cmdline || { echo "ERROR: cmdline needs hung_task_panic=1"; exit 1; }
           if [ "${ENABLE_GPU:-true}" != false ]; then
             for sym in DRM_PANFROST DRM_S9P_DECON; do
               grep -Eq "^CONFIG_${sym}=[ym]$" build/boot-s9plus.config || { echo "ERROR: CONFIG_${sym} missing"; exit 1; }
@@ -417,6 +423,13 @@ jobs:
           sh -n rootfs/overlay/usr/local/sbin/stararch-battery-guard
           sh -n rootfs/overlay/usr/local/sbin/stararch-rotate
           sh -n rootfs/overlay/usr/local/sbin/stararch-gpu
+          sh -n rootfs/overlay/usr/local/sbin/stararch-health
+          sh -n rootfs/overlay/usr/local/bin/stararch-phosh-session
+          sh -n rootfs/overlay/usr/local/bin/stararch-phosh-ctl
+          sh -n initramfs/stararch-init
+          STARARCH_HEALTH_ONCE=1 sh rootfs/overlay/usr/local/sbin/stararch-health | grep -q 'one pass done'
+          STARARCH_SKIP_LONG=1 sh scripts/test-stability.sh | grep -q 'STABILITY_OK'
+          sh rootfs/overlay/usr/local/bin/stararch-phosh-ctl --help 2>&1 | grep -q 'stararch-phosh-ctl status'
           sh -n scripts/test-sensors.sh scripts/test-camera.sh scripts/test-stability.sh scripts/test-video.sh
           python3 -c "import json; json.load(open('rootfs/overlay/etc/firefox/policies/policies.json')); print('firefox policies JSON ok')"
           sh scripts/test-video.sh --quick | grep -q 'VIDEO_TEST_DONE'
@@ -497,6 +510,18 @@ jobs:
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-gpu.service"
           test -x "$MNT/usr/local/sbin/stararch-rotate"
           test -x "$MNT/usr/local/sbin/stararch-gpu"
+          test -x "$MNT/usr/local/sbin/stararch-health"
+          test -x "$MNT/usr/local/bin/stararch-phosh-session"
+          test -x "$MNT/usr/local/bin/stararch-phosh-ctl"
+          test -s "$MNT/usr/share/stararch/phosh/gtk-3.0/gtk.css"
+          test -s "$MNT/home/stararch/.config/gtk-3.0/gtk.css"
+          test -s "$MNT/etc/gtk-3.0/settings.ini"
+          grep -q 'stararch-phosh-session' "$MNT/etc/greetd/config.toml"
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-health.service"
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-boot-ok.service"
+          test -s "$MNT/etc/udev/rules.d/60-stararch-io.rules"
+          test -s "$MNT/etc/systemd/system/greetd.service.d/20-stararch-session.conf"
+          test -s "$MNT/etc/systemd/user/pipewire.service.d/10-stararch-restart.conf"
           test -s "$MNT/etc/mpv/mpv.conf"
           test -s "$MNT/etc/sysctl.d/60-stararch.conf"
           test -s "$MNT/etc/systemd/coredump.conf.d/60-stararch.conf"

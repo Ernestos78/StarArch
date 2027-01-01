@@ -387,7 +387,7 @@ ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/display-man
 ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/graphical.target.wants/greetd.service"
 # Persistent journal: the log of a crash/reboot on battery survives the restart.
 mkdir -p "$R/var/log/journal" "$R/etc/systemd/journald.conf.d"
-printf '[Journal]\nStorage=persistent\nSystemMaxUse=100M\nSyncIntervalSec=5s\n' > "$R/etc/systemd/journald.conf.d/50-stararch.conf"
+printf '[Journal]\nStorage=persistent\nSystemMaxUse=100M\nRuntimeMaxUse=32M\nMaxFileSec=7day\nSyncIntervalSec=5s\n' > "$R/etc/systemd/journald.conf.d/50-stararch.conf"
 # No swap + 5.4 GiB RAM: a browser (Epiphany/Firefox) can use 2+ GiB. Compressed RAM swap.
 printf '[zram0]\nzram-size = ram / 2\ncompression-algorithm = zstd\nswap-priority = 100\n' > "$R/etc/systemd/zram-generator.conf"
 # Brown-out guard: on battery the 2.7 GHz big cores + GPU peak can reset the phone.
@@ -448,7 +448,7 @@ mkdir -p "$R/etc/systemd/system/sockets.target.wants" "$R/etc/systemd/system/tim
 for u in gpsd.socket; do
 	[ -f "$R/usr/lib/systemd/system/$u" ] && ln -sf "/usr/lib/systemd/system/$u" "$R/etc/systemd/system/sockets.target.wants/$u"
 done
-for u in neard.service systemd-oomd.service; do
+for u in neard.service systemd-oomd.service systemd-pstore.service systemd-timesyncd.service; do
 	[ -f "$R/usr/lib/systemd/system/$u" ] && ln -sf "/usr/lib/systemd/system/$u" "$R/etc/systemd/system/multi-user.target.wants/$u"
 done
 [ -f "$R/usr/lib/systemd/system/fstrim.timer" ] && ln -sf /usr/lib/systemd/system/fstrim.timer "$R/etc/systemd/system/timers.target.wants/fstrim.timer"
@@ -659,6 +659,12 @@ grep -q 'command = "/usr/local/bin/stararch-phosh-session"' "$MNT/etc/greetd/con
 [ -s "$MNT/etc/systemd/system/greetd.service.d/20-stararch-session.conf" ] || { echo "missing greetd restart drop-in" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/etc/mpv/mpv.conf" ] || { echo "missing /etc/mpv/mpv.conf" >&2; umount "$MNT"; exit 1; }
 grep -q 'SystemMaxUse=100M' "$MNT/etc/systemd/journald.conf.d/50-stararch.conf" || { echo "journald limit must be 100M" >&2; umount "$MNT"; exit 1; }
+grep -q 'RuntimeMaxUse=32M' "$MNT/etc/systemd/journald.conf.d/50-stararch.conf" || { echo "journald runtime limit must be 32M" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/udev/rules.d/60-stararch-io.rules" ] || { echo "missing block IO udev rules" >&2; umount "$MNT"; exit 1; }
+grep -q 'dirty_bytes=67108864' "$MNT/etc/sysctl.d/60-stararch.conf" || { echo "missing writeback tuning" >&2; umount "$MNT"; exit 1; }
+grep -q 'DefaultDeviceTimeoutSec=20s' "$MNT/etc/systemd/system.conf.d/60-stararch-watchdog.conf" || { echo "missing device timeout" >&2; umount "$MNT"; exit 1; }
+[ -L "$MNT/etc/systemd/system/multi-user.target.wants/systemd-timesyncd.service" ] || [ ! -f "$MNT/usr/lib/systemd/system/systemd-timesyncd.service" ] || { echo "systemd-timesyncd not enabled" >&2; umount "$MNT"; exit 1; }
+[ -L "$MNT/etc/systemd/system/multi-user.target.wants/systemd-pstore.service" ] || [ ! -f "$MNT/usr/lib/systemd/system/systemd-pstore.service" ] || { echo "systemd-pstore not enabled" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/etc/sysctl.d/60-stararch.conf" ] || { echo "missing sysctl tuning" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/etc/systemd/coredump.conf.d/60-stararch.conf" ] || { echo "missing coredump limits" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/etc/systemd/system.conf.d/60-stararch-watchdog.conf" ] || { echo "missing watchdog config" >&2; umount "$MNT"; exit 1; }
