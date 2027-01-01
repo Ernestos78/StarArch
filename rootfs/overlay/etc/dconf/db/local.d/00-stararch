@@ -6,6 +6,7 @@ picture-options='zoom'
 [org/gnome/desktop/screensaver]
 picture-uri='file:///usr/share/backgrounds/stararch-lockscreen.svg'
 picture-uri-dark='file:///usr/share/backgrounds/stararch-lockscreen.svg'
+picture-options='zoom'
 lock-enabled=true
 lock-delay=0
 
@@ -14,7 +15,13 @@ scaling-factor=uint32 2
 text-scaling-factor=1.0
 enable-animations=true
 color-scheme='prefer-dark'
+# GTK 3 apps do not read color-scheme; gtk-theme keeps them dark too.
+gtk-theme='Adwaita-dark'
+icon-theme='Adwaita'
 accent-color='blue'
+font-name='Cantarell 11'
+document-font-name='Cantarell 11'
+monospace-font-name='DejaVu Sans Mono 10'
 clock-format='24h'
 clock-show-date=true
 clock-show-weekday=false
@@ -29,6 +36,13 @@ idle-delay=uint32 120
 [org/gnome/desktop/notifications]
 show-banners=true
 show-in-lock-screen=true
+# Phosh's own key name (both spellings are kept; the unused one is ignored).
+show-in-lockscreen=true
+
+[org/gnome/desktop/media-handling]
+# Mount microSD cards and USB drives in Files.
+automount=true
+automount-open=false
 
 [org/gnome/desktop/privacy]
 report-technical-problems=false
@@ -58,9 +72,16 @@ dynamic-workspaces=false
 attach-modal-dialogs=false
 
 # StarArch Phosh defaults (schema sm.puri.phosh, path /sm/puri/phosh/).
-# Favorites: Files, Console, browser, Settings, Mobile Settings (missing apps
-# are ignored by Phosh). App filter off: show every installed app in the grid,
-# including desktop apps such as Firefox.
+# Favorites: Files, Console, browser, Settings, Mobile Settings and Rotate
+# screen (missing apps are ignored by Phosh). Empty app-filter-mode shows every
+# installed app in the grid, including desktop apps such as Firefox.
 [sm/puri/phosh]
-favorites=['org.gnome.Nautilus.desktop', 'org.gnome.Console.desktop', 'org.gnome.Epiphany.desktop', 'firefox.desktop', 'org.gnome.Settings.desktop', 'mobi.phosh.MobileSettings.desktop']
-app-filter-mode=['off']
+favorites=['org.gnome.Nautilus.desktop', 'org.gnome.Console.desktop', 'org.gnome.Epiphany.desktop', 'firefox.desktop', 'org.gnome.Settings.desktop', 'mobi.phosh.MobileSettings.desktop', 'stararch-rotate.desktop']
+app-filter-mode=[]
+enable-suspend=false
+shell-layout='device'
+
+# Keep the on-screen keyboard at its standard height (Squeekboard scale 1.0).
+[sm/puri/Squeekboard]
+scale-in-horizontal-screen-orientation=1.0
+scale-in-vertical-screen-orientation=1.0

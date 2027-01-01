@@ -108,6 +108,10 @@ echo "=== Phosh / session ==="
 		[ -s "$f" ] && echo "theme: $f" || echo "theme missing: $f"
 	done
 	echo "rotation: $(cat /var/lib/stararch/rotation 2>/dev/null || echo portrait)"
+	echo "display scale (phoc.ini): $(sed -n 's/^[[:space:]]*scale[[:space:]]*=[[:space:]]*//p' /etc/phosh/phoc.ini 2>/dev/null | head -n 1 | sed 's/^$/auto/')"
+	if command -v gsettings >/dev/null 2>&1; then
+		echo "colour: $(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null || echo '?') gtk-theme: $(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null || echo '?')"
+	fi
 	if [ -e /run/stararch/safe-mode ]; then echo "safe mode: ON"; else echo "safe mode: off"; fi
 	tail -n 5 /var/lib/stararch/session.log 2>/dev/null || true
 echo
