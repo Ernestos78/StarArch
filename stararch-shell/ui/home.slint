@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { Theme, Card, Button, Backgrounds, Backdrop } from "theme.slint";
+import { Theme, Button, Backgrounds, Backdrop } from "theme.slint";
 
 export struct AppItem { name: string, letter: string, icon: image, has-icon: bool }
 
@@ -16,8 +16,8 @@ component StatusBar inherits Rectangle {
     in property <int> signal;
     height: 64px;
     HorizontalLayout {
-        padding-left: 32px;
-        padding-right: 32px;
+        padding-left: 44px;
+        padding-right: 44px;
         spacing: 16px;
         Rectangle { horizontal-stretch: 1; }
         // Wi-Fi strength, hidden when not connected.
@@ -44,8 +44,6 @@ component Tile inherits Rectangle {
     in property <AppItem> app;
     in property <int> index;
     callback tapped;
-    property <[color]> tops: [#6d7cff, #ff7aa2, #2fd4c0, #ffb347, #b07cff, #4fb8ff];
-    property <[color]> bottoms: [#3b3fb8, #b8356a, #12766f, #c25a12, #6330b0, #1f5fb8];
     height: 168px;
 
     icon := Rectangle {
@@ -53,13 +51,12 @@ component Tile inherits Rectangle {
         x: (parent.width - self.width) / 2;
         width: 112px;
         height: 112px;
-        border-radius: touch.pressed ? 28px : 56px;
-        animate border-radius, opacity { duration: 160ms; easing: ease-out; }
-        background: root.app.has-icon ? Theme.card
-            : @linear-gradient(160deg, tops[mod(root.index, 6)] 0%, bottoms[mod(root.index, 6)] 100%);
+        border-radius: 26px;
+        animate opacity { duration: 120ms; }
+        background: Theme.card;
         opacity: touch.pressed ? 0.6 : 1;
         if root.app.has-icon: Image { width: 80px; height: 80px; source: root.app.icon; image-fit: contain; }
-        if !root.app.has-icon: Text { text: root.app.letter; color: white; font-size: 52px; font-weight: 600; }
+        if !root.app.has-icon: Text { text: root.app.letter; color: Theme.accent; font-size: 48px; font-weight: 500; }
     }
     Text {
         y: 124px; x: 8px; width: parent.width - 16px;
@@ -73,7 +70,7 @@ export component HomeWindow inherits Window {
     title: "StarArch";
     preferred-width: 720px;
     preferred-height: 1416px;
-    background: #0b0a1f;
+    background: #000000;
     in property <int> background-index;
     in property <image> picture;
     in property <string> time: "--:--";
@@ -88,9 +85,8 @@ export component HomeWindow inherits Window {
     Rectangle {
         y: 64px;
         height: root.height - 64px;
-        Card { x: 24px; y: 16px; width: parent.width - 48px; height: 256px; border-radius: 56px; }
-        Text { y: 40px; width: parent.width; horizontal-alignment: center; text: root.time; color: Theme.accent; font-size: 128px; font-weight: 700; }
-        Text { y: 206px; width: parent.width; horizontal-alignment: center; text: root.date-label; color: Theme.dim; font-size: 28px; }
+        Text { x: 40px; y: 40px; text: root.time; color: Theme.text; font-size: 140px; font-weight: 200; }
+        Text { x: 46px; y: 212px; text: root.date-label; color: Theme.dim; font-size: 28px; }
         Flickable {
             y: 300px;
             height: parent.height - 300px;

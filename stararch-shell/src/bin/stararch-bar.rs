@@ -38,36 +38,36 @@ const SHELL: &str = "stararch-shell";
 const TOP: u32 = 36;
 const QUICK: &str = "stararch-quick";
 
-/// 3x5 bitmap rows for the few characters the top bar shows.
-fn glyph(c: char) -> [u8; 5] {
+/// 5x7 bitmap rows for the few characters the top bar shows.
+fn glyph(c: char) -> [u8; 7] {
     match c {
-        '0' => [7, 5, 5, 5, 7],
-        '1' => [2, 6, 2, 2, 7],
-        '2' => [7, 1, 7, 4, 7],
-        '3' => [7, 1, 7, 1, 7],
-        '4' => [5, 5, 7, 1, 1],
-        '5' => [7, 4, 7, 1, 7],
-        '6' => [7, 4, 7, 5, 7],
-        '7' => [7, 1, 1, 1, 1],
-        '8' => [7, 5, 7, 5, 7],
-        '9' => [7, 5, 7, 1, 7],
-        ':' => [0, 2, 0, 2, 0],
-        '%' => [5, 1, 2, 4, 5],
-        _ => [0; 5],
+        '0' => [14, 17, 19, 21, 25, 17, 14],
+        '1' => [4, 12, 4, 4, 4, 4, 14],
+        '2' => [14, 17, 1, 2, 4, 8, 31],
+        '3' => [30, 1, 1, 14, 1, 1, 30],
+        '4' => [2, 6, 10, 18, 31, 2, 2],
+        '5' => [31, 16, 30, 1, 1, 17, 14],
+        '6' => [6, 8, 16, 30, 17, 17, 14],
+        '7' => [31, 1, 2, 4, 8, 8, 8],
+        '8' => [14, 17, 17, 14, 17, 17, 14],
+        '9' => [14, 17, 17, 15, 1, 2, 12],
+        ':' => [0, 4, 4, 0, 4, 4, 0],
+        '%' => [24, 25, 2, 4, 8, 19, 3],
+        _ => [0; 7],
     }
 }
 
 /// Is this pixel part of `text` drawn with its top left corner at (left, 8)?
 fn text_ink(text: &str, left: i32, x: i32, y: i32) -> bool {
     let (dx, dy) = (x - left, y - 8);
-    if dx < 0 || !(0..20).contains(&dy) {
+    if dx < 0 || !(0..21).contains(&dy) {
         return false;
     }
-    let Some(c) = text.chars().nth(dx as usize / 16) else {
+    let Some(c) = text.chars().nth(dx as usize / 18) else {
         return false;
     };
-    let column = dx % 16 / 4;
-    column < 3 && glyph(c)[dy as usize / 4] & (4 >> column) != 0
+    let column = dx % 18 / 3;
+    column < 5 && glyph(c)[dy as usize / 3] & (16 >> column) != 0
 }
 
 fn clock() -> String {
@@ -130,7 +130,7 @@ impl Bar {
         };
         for (i, pixel) in canvas.chunks_exact_mut(4).enumerate() {
             let on = ink(i as i32 % w, i as i32 / w, w);
-            let color: u32 = if on { 0xfff5_f6ff } else { 0xff0b_0a1f };
+            let color: u32 = if on { 0xfff5_f6ff } else { 0xff00_0000 };
             pixel.copy_from_slice(&color.to_le_bytes());
         }
         let surface = self.layer.wl_surface();
@@ -146,7 +146,8 @@ impl Bar {
         let battery = stararch_shell::system::battery()
             .map(|(level, _)| format!("{level}%"))
             .unwrap_or_default();
-        let right = w - 16 - battery.len() as i32 * 16;
+        // 44 px keeps the text clear of the rounded screen corners.
+        let right = w - 44 - battery.len() as i32 * 18;
         let Ok((buffer, canvas)) = self
             .pool
             .create_buffer(w, h, w * 4, wl_shm::Format::Argb8888)
@@ -155,8 +156,8 @@ impl Bar {
         };
         for (i, pixel) in canvas.chunks_exact_mut(4).enumerate() {
             let (x, y) = (i as i32 % w, i as i32 / w);
-            let on = text_ink(&time, 20, x, y) || text_ink(&battery, right, x, y);
-            let color: u32 = if on { 0xfff5_f6ff } else { 0xff0b_0a1f };
+            let on = text_ink(&time, 44, x, y) || text_ink(&battery, right, x, y);
+            let color: u32 = if on { 0xfff5_f6ff } else { 0xff00_0000 };
             pixel.copy_from_slice(&color.to_le_bytes());
         }
         let surface = self.top.wl_surface();
@@ -563,7 +564,7 @@ mod tests {
         assert!(super::ink(360, 28, 720), "home handle");
         assert!(super::ink(90, 28, 720), "cross");
         assert!(!super::ink(200, 4, 720));
-        assert!(super::text_ink("1", 0, 4, 8), "top of the one");
+        assert!(super::text_ink("1", 0, 6, 8), "top of the one");
         assert!(!super::text_ink("1", 0, 0, 8));
     }
 }

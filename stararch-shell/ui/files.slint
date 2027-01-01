@@ -83,7 +83,7 @@ component FilesView inherits Rectangle {
     // Name entry sits at the top, so the on-screen keyboard does not cover it.
     if root.naming > -2: Card {
         x: 24px; y: 140px; width: parent.width - 48px; height: 230px;
-        background: #1b1754;
+        background: #151619;
         VerticalLayout {
             padding: 20px; spacing: 16px;
             Text { text: root.naming < 0 ? "Dosar nou" : "Redenumește"; color: Theme.text; font-size: 24px; }
@@ -111,7 +111,7 @@ export component FilesWindow inherits Window {
     title: "Fișiere";
     preferred-width: 720px;
     preferred-height: 1416px;
-    background: #0b0a1f;
+    background: #000000;
     in property <int> background-index;
     in property <image> picture;
     in property <[FileItem]> files;

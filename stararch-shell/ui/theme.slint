@@ -2,20 +2,18 @@
 // Design tokens and shared components.
 
 export global Theme {
-    out property <color> text: #f2f0ff;
-    out property <color> dim: #b7b4d8;
-    out property <color> accent: #bcc2ff;
-    out property <color> on-accent: #171a45;
-    out property <color> card: #1c1a36cc;
-    out property <color> raised: #ffffff1a;
-    out property <color> line: #ffffff14;
+    out property <color> text: #ececec;
+    out property <color> dim: #8d9096;
+    out property <color> accent: #1793d1;
+    out property <color> on-accent: #ffffff;
+    out property <color> card: #151619e6;
+    out property <color> raised: #26282d;
+    out property <color> line: #26282d;
 }
 
 export component Card inherits Rectangle {
     background: Theme.card;
-    border-radius: 40px;
-    border-width: 1px;
-    border-color: Theme.line;
+    border-radius: 16px;
 }
 
 export component Button inherits Rectangle {
@@ -24,11 +22,10 @@ export component Button inherits Rectangle {
     in property <bool> enabled: true;
     callback tapped;
     height: 76px;
-    // A pill that squares off a little while pressed.
-    border-radius: ta.pressed ? 20px : self.height / 2;
+    border-radius: 12px;
     background: primary ? Theme.accent : Theme.card;
     opacity: !enabled ? 0.35 : ta.pressed ? 0.8 : 1;
-    animate border-radius, background, opacity { duration: 160ms; easing: ease-out; }
+    animate background, opacity { duration: 120ms; }
     Text { text: root.label; color: root.primary ? Theme.on-accent : Theme.text; font-size: 24px; font-weight: 600; }
     ta := TouchArea { enabled: root.enabled; clicked => { root.tapped(); } }
 }
@@ -40,10 +37,10 @@ export component Toggle inherits Rectangle {
     in property <bool> enabled: true;
     callback tapped;
     height: 132px;
-    border-radius: on ? 36px : 66px;
+    border-radius: 16px;
     background: on ? Theme.accent : Theme.card;
     opacity: !enabled ? 0.35 : ta.pressed ? 0.8 : 1;
-    animate border-radius, background, opacity { duration: 220ms; easing: ease-out; }
+    animate background, opacity { duration: 120ms; }
     Text { x: 40px; y: 30px; text: root.label; color: root.on ? Theme.on-accent : Theme.text; font-size: 27px; font-weight: 700; }
     Text { x: 40px; y: 74px; text: !root.enabled ? "indisponibil" : root.on ? "Pornit" : "Oprit"; color: root.on ? Theme.on-accent : Theme.dim; font-size: 21px; }
     ta := TouchArea { enabled: root.enabled; clicked => { root.tapped(); } }
@@ -59,11 +56,11 @@ export component Level inherits Card {
     Text { x: 32px; y: 20px; text: root.label; color: Theme.text; font-size: 26px; font-weight: 600; }
     Text { x: parent.width - self.width - 32px; y: 20px; text: root.value < 0 ? "indisponibil" : root.value + "%"; color: Theme.dim; font-size: 24px; }
     Rectangle {
-        x: 24px; y: 70px; width: parent.width - 48px; height: 64px; border-radius: 32px; background: Theme.raised;
+        x: 24px; y: 70px; width: parent.width - 48px; height: 64px; border-radius: 12px; background: Theme.raised; clip: true;
         Rectangle {
             x: 0;
             width: root.value < 0 ? 0px : max(parent.height, parent.width * root.value / 100);
-            border-radius: 32px; background: Theme.accent;
+            border-radius: 12px; background: Theme.accent;
             animate width { duration: 90ms; }
         }
         TouchArea {
@@ -76,9 +73,9 @@ export component Level inherits Card {
 }
 
 export global Backgrounds {
-    out property <[color]> top: [#07061a, #04141a, #1a0716, #000000];
-    out property <[color]> mid: [#1b1754, #0d3b46, #4a1542, #000000];
-    out property <[color]> bottom: [#4a3f9e, #1f8a7a, #c0517a, #101014];
+    out property <[color]> top: [#000000, #0c1a20, #1b1512, #14161a];
+    out property <[color]> mid: [#000000, #0c1a20, #1b1512, #14161a];
+    out property <[color]> bottom: [#000000, #0c1a20, #1b1512, #14161a];
 }
 
 export component Backdrop inherits Rectangle {
