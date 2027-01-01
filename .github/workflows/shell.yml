@@ -21,7 +21,7 @@ jobs:
         run: |
           mkdir dist
           cp target/release/stararch-{shell,files,settings,bar,recents,quick,power} data/* dist/
-          cp ../rootfs/overlay/usr/local/sbin/stararch-doctor LICENSE dist/
+          cp ../rootfs/overlay/usr/local/sbin/stararch-doctor ../rootfs/overlay/usr/local/sbin/stararch-rotate LICENSE dist/
           tar -C dist -czf stararch-shell-aarch64.tar.gz .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

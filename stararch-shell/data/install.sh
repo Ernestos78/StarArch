@@ -13,6 +13,9 @@ done
 mkdir -p /etc/systemd/logind.conf.d
 printf '[Login]\nHandlePowerKey=ignore\n' >/etc/systemd/logind.conf.d/50-stararch-power.conf
 systemctl kill -s HUP systemd-logind 2>/dev/null || true
+if [ -f "$here/stararch-rotate" ]; then
+	install -m755 "$here/stararch-rotate" /usr/local/sbin/stararch-rotate
+fi
 echo "For notifications and microSD: sudo pacman -S mako libnotify udisks2"
 echo "Installed. Try it with: sudo stararch-ui shell"
 echo "Back to Phosh with:     sudo stararch-ui phosh"

@@ -54,8 +54,10 @@ auto-off)
 	write_state auto-off
 	;;
 toggle)
-	cur=$(cat "$STATE" 2>/dev/null || echo portrait)
-	if [ "$cur" = landscape ]; then
+	# Ask the compositor, not the state file: a normal user cannot write it,
+	# so toggle could never come back to portrait.
+	out=$(output_name)
+	if wlr-randr 2>/dev/null | grep -q 'Transform: 90'; then
 		set_transform normal || exit 1
 		write_state portrait
 	else
