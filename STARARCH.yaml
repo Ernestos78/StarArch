@@ -149,7 +149,7 @@ kernel:
       validation: hardware_only
     - name: GPU
       driver: Panfrost_for_Mali_G72
-      state: built_into_kernel_y; devfreq_governor_simple_ondemand_via_stararch-gpu.service; no_overclock; Vulkan_PanVK_disabled
+      state: built_into_kernel_y; devfreq_governor_simple_ondemand_via_stararch-gpu.service; devfreq_polling_interval_20ms_from_/etc/default/stararch-power; stock_max_572MHz; no_overclock; Vulkan_PanVK_disabled
       limitation: Panfrost_needs_custom_board_clock_rail_and_power_domain_setup; OpenGL_ES_only
       validation: render_node_and_render_test_on_hardware (glmark2-es2, dmesg panfrost errors = 0)
     - name: touchscreen
@@ -257,7 +257,7 @@ kernel:
     - name: CPU_frequency_thermal_and_power_domains
       hardware: Exynos_M3_and_Cortex_A55_clusters
       kernel_support: cpufreq_cpuidle_thermal_sensors_cooling_clocks_regulators_PM_domains
-      state: schedutil_default; EAS_ENERGY_MODEL; no_overclock; no_performance_governor; thermal_guard_75C_cap_85C_warn_95C_poweroff; PREEMPT; HZ_300; needs_hardware_validation
+      state: schedutil_default; EAS_ENERGY_MODEL; no_overclock; no_performance_governor; validated_maxima_2327_1499_default; opt-in_stock_maxima_2704_1794_via_stararch-power_boost; thermal_guard_75C_90pct_85C_warn_80pct_95C_poweroff; PREEMPT; HZ_300; needs_hardware_validation
     - name: hardware_video_decode_MFC
       hardware: Exynos9810_MFC
       state: blocked_by_no_mainline_driver; no_star2lte_MFC_board_node_or_driver; VIDEO_EXYNOS_MFC_enabled_only_if_present_in_tree; no_firmware_shipped
@@ -361,7 +361,7 @@ kernel:
       state: configured_unverified; journald_100M_runtime_32M; coredump_256M; systemd_watchdog_60s; oomd_limits; Protect_Phosh_OOM; zram_zstd_50pct; swappiness_180; min_free_kbytes_32768; dirty_writeback_16M_64M; watermark_scale_factor_125; UFS_mq-deadline; DefaultDeviceTimeoutSec_20s; growfs_timeout_600s; fstrim_weekly; noatime; NetworkManager_connectivity_off
       validation: systemctl --failed = 0; scripts/test-stability.sh --full
     - name: stability_guard_and_recovery
-      health_guard: stararch-health.service_every_30s; restores_GPU_simple_ondemand_CPU_schedutil_zram_swap; reapplies_optional_CPU_cap_from_/etc/default/stararch-power; restarts_failed_core_units_rate_limited; never_raises_limits
+      health_guard: stararch-health.service_every_30s; restores_GPU_simple_ondemand_and_polling_interval_CPU_schedutil_zram_swap; reapplies_optional_CPU_cap_from_/etc/default/stararch-power; restarts_failed_core_units_rate_limited; never_raises_limits
       boot_guard: initramfs_counts_boots_that_never_reach_userspace; 3_failed_boots_enable_safe_mode_fallback_desktop; stararch-boot-ok.service_clears_counter
       unit_restarts: greetd_always; NetworkManager_bluetooth_PipeWire_PipeWire-Pulse_WirePlumber_on_failure
       panic_policy: panic=5; oops=panic; hung_task_panic=1; soft_and_hard_lockup_detectors_panic_with_backtrace_into_ramoops; systemd-pstore_archives_crash_logs; systemd-timesyncd_enabled

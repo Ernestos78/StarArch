@@ -38,15 +38,29 @@ allow() {
 }
 
 fix_gpu() {
+	# Keep the short GPU devfreq poll from /etc/default/stararch-power
+	# (default 20 ms) so the GPU ramps up quickly again after a reset.
+	ms=20
+	STARARCH_GPU_POLL_MS=""
+	[ -r /etc/default/stararch-power ] && . /etc/default/stararch-power
+	case "${STARARCH_GPU_POLL_MS:-}" in ''|*[!0-9]*) ;; *) ms=$STARARCH_GPU_POLL_MS ;; esac
+	[ "$ms" -lt 10 ] && ms=10
+	[ "$ms" -gt 100 ] && ms=100
 	for g in /sys/class/devfreq/*.gpu /sys/class/devfreq/*gpu* /sys/class/devfreq/*.mali; do
 		[ -d "$g" ] || continue
-		[ -w "$g/governor" ] || continue
-		grep -qw simple_ondemand "$g/available_governors" 2>/dev/null || continue
-		cur=$(cat "$g/governor" 2>/dev/null || echo '')
-		if [ "$cur" != simple_ondemand ]; then
-			echo simple_ondemand > "$g/governor" 2>/dev/null || continue
-			if [ "$(cat "$g/governor" 2>/dev/null)" = simple_ondemand ]; then
-				log "restored $(basename "$g") governor simple_ondemand (was ${cur:-unknown})"
+		if [ -w "$g/governor" ] && grep -qw simple_ondemand "$g/available_governors" 2>/dev/null; then
+			cur=$(cat "$g/governor" 2>/dev/null || echo '')
+			if [ "$cur" != simple_ondemand ]; then
+				echo simple_ondemand > "$g/governor" 2>/dev/null || true
+				if [ "$(cat "$g/governor" 2>/dev/null)" = simple_ondemand ]; then
+					log "restored $(basename "$g") governor simple_ondemand (was ${cur:-unknown})"
+				fi
+			fi
+		fi
+		if [ -w "$g/polling_interval" ]; then
+			cur=$(cat "$g/polling_interval" 2>/dev/null || echo '')
+			if [ "$cur" != "$ms" ] && echo "$ms" > "$g/polling_interval" 2>/dev/null; then
+				log "set $(basename "$g") polling_interval ${ms} ms (was ${cur:-unknown})"
 			fi
 		fi
 	done

@@ -1,0 +1,12 @@
+[Unit]
+Description=StarArch power defaults (CPU boost setting, GPU devfreq polling)
+After=local-fs.target
+Before=greetd.service stararch-gpu.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/stararch-power apply
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

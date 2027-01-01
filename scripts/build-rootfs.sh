@@ -394,7 +394,7 @@ printf '[zram0]\nzram-size = ram / 2\ncompression-algorithm = zstd\nswap-priorit
 # Optional: cap every cpufreq policy above STARARCH_CPU_MAX_KHZ (empty by default = no cap). Edit /etc/default/stararch-power
 # (or `systemctl disable stararch-power-limit`) to change/remove it.
 mkdir -p "$R/usr/local/sbin" "$R/etc/default"
-printf '# Empty = no CPU limit (default). Set e.g. 1800000 to cap if the phone resets on battery.\nSTARARCH_CPU_MAX_KHZ=\n' > "$R/etc/default/stararch-power"
+printf '# StarArch power defaults (read by stararch-power, stararch-gpu, stararch-health).\n# STARARCH_CPU_MAX_KHZ: empty = no cap. Set e.g. 1800000 if the phone resets on battery.\n# STARARCH_CPU_BOOST: 1 = stock CPU maxima 2704/1794 MHz (not fully validated);\n#   0 = validated limits 2327/1499 MHz (default). Change with: sudo stararch-power boost on|off\n# STARARCH_GPU_POLL_MS: GPU devfreq polling interval in ms (default 20, range 10..100).\nSTARARCH_CPU_MAX_KHZ=\nSTARARCH_CPU_BOOST=0\nSTARARCH_GPU_POLL_MS=20\n' > "$R/etc/default/stararch-power"
 cat > "$R/usr/local/sbin/stararch-power-limit" <<'PWR'
 #!/bin/sh
 [ -r /etc/default/stararch-power ] && . /etc/default/stararch-power
@@ -438,7 +438,7 @@ ln -sf /usr/lib/systemd/system/serial-getty@.service "$R/etc/systemd/system/gett
 # audio + Bluetooth + microSD at boot (audio first, then the controller, then BlueZ)
 for u in ztoscirrusaudio.service zrn-bluetooth.service zrn-bluetooth-addr.service stararch-sdcard.service \
 	stararch-thermal.service stararch-battery-guard.service stararch-sensors.service \
-	stararch-gpu.service stararch-health.service stararch-boot-ok.service; do
+	stararch-gpu.service stararch-power.service stararch-health.service stararch-boot-ok.service; do
 	if [ -f "$R/etc/systemd/system/$u" ]; then
 		ln -sf "/etc/systemd/system/$u" "$R/etc/systemd/system/multi-user.target.wants/$u"
 	fi
@@ -651,6 +651,10 @@ grep -q 'by-partlabel/VENDOR' "$MNT/etc/fstab" || { echo "VENDOR mount missing f
 [ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-thermal.service" ] || { echo "stararch-thermal.service not enabled" >&2; umount "$MNT"; exit 1; }
 [ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-gpu.service" ] || { echo "stararch-gpu.service not enabled" >&2; umount "$MNT"; exit 1; }
 [ -x "$MNT/usr/local/sbin/stararch-gpu" ] || { echo "missing stararch-gpu" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/usr/local/bin/stararch-power" ] || { echo "missing stararch-power" >&2; umount "$MNT"; exit 1; }
+[ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-power.service" ] || { echo "stararch-power.service not enabled" >&2; umount "$MNT"; exit 1; }
+grep -q '^STARARCH_CPU_BOOST=0$' "$MNT/etc/default/stararch-power" || { echo "missing STARARCH_CPU_BOOST default" >&2; umount "$MNT"; exit 1; }
+grep -q '^STARARCH_GPU_POLL_MS=20$' "$MNT/etc/default/stararch-power" || { echo "missing STARARCH_GPU_POLL_MS default" >&2; umount "$MNT"; exit 1; }
 [ -x "$MNT/usr/local/sbin/stararch-health" ] || { echo "missing stararch-health" >&2; umount "$MNT"; exit 1; }
 [ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-health.service" ] || { echo "stararch-health.service not enabled" >&2; umount "$MNT"; exit 1; }
 [ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-boot-ok.service" ] || { echo "stararch-boot-ok.service not enabled" >&2; umount "$MNT"; exit 1; }

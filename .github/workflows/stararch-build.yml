@@ -53,7 +53,7 @@ env:
   KERNEL_COMMIT: 8cd9520d35a6c38db6567e97dd93b1f11f185dc6
   KERNEL_URL: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
   BOOT_PARTITION_BYTES: '57671680'
-  STARARCH_SPEC_SHA256: 088cb05a9c67111d06965278e4b8fbdf72146b3a1e7def69b85ac9e722a31998
+  STARARCH_SPEC_SHA256: 1ac4dedab23b216813bed1bc779f9e0112278d24a5427e41d643f67c6252548f
 
 jobs:
   # ---------------------------------------------------------------- rootfs ---
@@ -430,6 +430,8 @@ jobs:
           sh -n rootfs/overlay/usr/local/sbin/stararch-health
           sh -n rootfs/overlay/usr/local/bin/stararch-phosh-session
           sh -n rootfs/overlay/usr/local/bin/stararch-phosh-ctl
+          sh -n rootfs/overlay/usr/local/bin/stararch-power
+          sh rootfs/overlay/usr/local/bin/stararch-power help | grep -q 'usage: stararch-power'
           sh -n initramfs/stararch-init
           STARARCH_HEALTH_ONCE=1 sh rootfs/overlay/usr/local/sbin/stararch-health | grep -q 'one pass done'
           STARARCH_SKIP_LONG=1 sh scripts/test-stability.sh | grep -q 'STABILITY_OK'
@@ -515,6 +517,10 @@ jobs:
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-gpu.service"
           test -x "$MNT/usr/local/sbin/stararch-rotate"
           test -x "$MNT/usr/local/sbin/stararch-gpu"
+          test -x "$MNT/usr/local/bin/stararch-power"
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-power.service"
+          grep -q '^STARARCH_CPU_BOOST=0$' "$MNT/etc/default/stararch-power"
+          grep -q '^STARARCH_GPU_POLL_MS=20$' "$MNT/etc/default/stararch-power"
           test -x "$MNT/usr/local/sbin/stararch-health"
           test -x "$MNT/usr/local/bin/stararch-phosh-session"
           test -x "$MNT/usr/local/bin/stararch-phosh-ctl"
