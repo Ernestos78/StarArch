@@ -36,7 +36,7 @@ Tested on a single phone. "Builds in CI" does not mean "works on hardware".
 | GPU (Panfrost, Mali-G72), devfreq simple_ondemand | experimental, unverified; no overclock |
 | Video playback | software H.264/H.265/VP9 through ffmpeg/mpv; hardware decode BLOCKED (no MFC driver/node) |
 | Video hardware decode (Exynos9810 MFC) | BLOCKED_BY_NO_MAINLINE_DRIVER: no MFC board node/driver; no blob added |
-| Display scaling 2x, manual rotation | experimental, unverified (`stararch-rotate`) |
+| Display scale 3x in Phoc (`/etc/phosh/phoc.ini`, adjustable), manual rotation | experimental, unverified (`stararch-phosh-ctl scale`, `stararch-rotate`) |
 | Phosh 60 fps / vsync | unverified; Vulkan/PanVK disabled to avoid crashes |
 | Bluetooth, audio, microSD | in progress, unverified |
 | Vibrator / haptics, notification LED | UNVERIFIED: needs board LED/haptic node |
@@ -147,23 +147,32 @@ fixed without real hardware logs.
 StarArch keeps Phosh, Phoc and Squeekboard (the stack that works on the
 phone), and adds its own interface layer on top:
 
+- **Display scale:** Phoc runs at scale 3 (`/etc/phosh/phoc.ini`,
+  `[output:DSI-1] scale = 3`), which turns the 1440x2960 panel into a
+  480x987 logical phone screen with normal-sized text and finger-sized
+  targets. Pick another scale with `sudo stararch-phosh-ctl scale 2.5`
+  (2 gives a larger desktop-like layout) and restart the session.
 - **Look:** flat black AMOLED panels, Arch blue accent (`#1793d1`) and
   finger-sized quick settings, switches and sliders. The theme overrides
   Phosh's own colour variables (`@phosh_bg_color`, `@phosh_notification_bg_color`,
-  `@phosh_button_bg_color`, ...), so the top panel, quick settings,
-  notification cards, status pages and lockscreen change together. The theme
-  is in `/usr/share/stararch/phosh/` and is installed into the user's GTK 3
-  and GTK 4 config. GTK 4 apps get the same accent and keep dark/light mode.
-  Reset it with `stararch-phosh-ctl theme-reset`.
+  `@phosh_button_bg_color`, ...) and uses the real widget names from Phosh's
+  `common.css` (`phosh-top-panel-bg`, `phosh-quick-setting`, `.phosh-status-page`,
+  `.phosh-notification-tray`, `#phosh-lockscreen-clock`, ...), so the top
+  panel, quick settings, notification cards, status pages and lockscreen
+  change together. The theme is in `/usr/share/stararch/phosh/` and is
+  installed into the user's GTK 3 and GTK 4 config. GTK 4 apps get the same
+  accent and keep dark/light mode. Reset it with
+  `stararch-phosh-ctl theme-reset`.
 - **Wallpapers:** `stararch.svg` for the home screen and a dark
-  `stararch-lockscreen.svg` (StarArch mark on a deep blue gradient) for the
-  lock screen.
-- **Defaults:** dark colour scheme, 24-hour clock with date, battery
-  percentage in the top bar, lock screen with immediate lock, on-screen
-  keyboard enabled, favourites (Files, Console, browser, Settings, Mobile
-  Settings) and the app grid shows all installed apps. Notifications are on
-  the lock screen, font smoothing is grayscale for the Pentile panel, and the
-  GNOME power plugin is told not to suspend.
+  `stararch-lockscreen.svg` (StarArch mark on a deep blue gradient, with a
+  bottom shade behind the unlock keypad) for the lock screen.
+- **Defaults:** dark colour scheme, `Adwaita-dark` for GTK 3 apps, 24-hour
+  clock with date, battery percentage in the top bar, lock screen with
+  immediate lock, on-screen keyboard enabled at normal height, favourites
+  (Files, Console, browser, Settings, Mobile Settings, Rotate screen) and the
+  app grid shows all installed apps. Notifications are on the lock screen,
+  microSD/USB drives are mounted in Files, font smoothing is grayscale for
+  the Pentile panel, and the GNOME power plugin is told not to suspend.
 - **Guarded session:** greetd starts `stararch-phosh-session` instead of
   `phosh-session`. It waits for `/dev/dri/card0`, restores the saved manual
   rotation, retries a quick Phosh crash with backoff, and after three quick
@@ -172,10 +181,12 @@ phone), and adds its own interface layer on top:
 - **Control:**
 
 ```sh
-stararch-phosh-ctl status         # session, theme, scaling, rotation, log
-stararch-phosh-ctl dark           # dark colour scheme
-stararch-phosh-ctl light          # light colour scheme
+stararch-phosh-ctl status         # session, theme, scale, colour, rotation, log
+stararch-phosh-ctl dark           # dark colour scheme + Adwaita-dark (GTK 3)
+stararch-phosh-ctl light          # light colour scheme + Adwaita (GTK 3)
 stararch-phosh-ctl theme-reset    # restore the StarArch theme files
+stararch-phosh-ctl scale          # show the display scale
+sudo stararch-phosh-ctl scale 2.5 # set the display scale (1 to 4)
 stararch-phosh-ctl restart        # restart Phosh via greetd (root)
 stararch-phosh-ctl safe-mode on|off
 ```

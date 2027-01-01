@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (Phosh UI, 2027-01-01)
+- Display scale: new `/etc/phosh/phoc.ini` sets `[output:DSI-1] scale = 3`, so the 1440x2960 panel gives a 480x987 logical screen with normal phone-sized text and touch targets (phosh-session uses this file instead of `/usr/share/phosh/phoc.ini`)
+- `stararch-phosh-ctl scale [1..4]` shows or sets the display scale (root for set) and `status` shows the configured scale, the live compositor scale/mode/transform, colour scheme and gtk-theme
+- Theme (GTK 3): real Phosh selector names (`phosh-top-panel-bg`, `.phosh-lockshield`, `.phosh-settings-menu`, `.phosh-notification-frame .notification-container`, `phosh-media-player`, `.phosh-status-page`, `.phosh-settings-list-box`, `.phosh-topbar-button`, `#phosh-lockscreen-clock`, `.phosh-lockscreen-status-icons`, ...); defines `@phosh_splash_*` colours too; subtle card outline on pure black; stronger text shadow on overview labels and lockscreen text; taller slider trough and rounder buttons
+- Defaults (dconf): `gtk-theme='Adwaita-dark'` so GTK 3 apps are dark too (`stararch-phosh-ctl dark|light` switches both keys), `icon-theme='Adwaita'`, Cantarell 11 UI/document font and DejaVu Sans Mono 10 monospace font, `app-filter-mode=[]` (the documented way to show all apps; replaces the non-standard `['off']`), `enable-suspend=false`, `shell-layout='device'`, `stararch-rotate.desktop` in favourites, media automount on, both Phosh/GNOME notification-on-lockscreen key spellings, Squeekboard scale 1.0, screensaver `picture-options='zoom'`
+- Lock screen wallpaper: bottom shade gradient behind the unlock keypad for readability
+- `stararch-doctor --full` shows the Phosh display scale, colour scheme and gtk-theme
+- Build checks: `/etc/phosh/phoc.ini` with `scale = 3`, `gtk-theme='Adwaita-dark'` and `app-filter-mode=[]` are verified in the rootfs image and package
+- `scripts/build-kernel.sh`: `REF_OVERRIDE` is defined safely for `set -u` (this fixes the failed CI run on `2adb714`)
+
 ## Unreleased (build script and check fixes, 2027-01-01)
 - `scripts/build-kernel.sh`: the environment variable `REF_OVERRIDE` was reset to empty while parsing options, so only `--ref` worked; it is now honoured. Header comments are corrected (`scripts/build-kernel.sh`, `--device star2lte|starlte`, `stararch.rescue=1`)
 - CI packaging checks: `bash -n` now checks each build script in a loop (`bash -n` with several files only parses the first one); the battery-guard smoke check no longer greps for stale output text and simply requires exit code 0

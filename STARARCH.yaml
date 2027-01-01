@@ -39,7 +39,7 @@ product:
     compositor: Phoc
     on_screen_keyboard: squeekboard
     enable_only_after: DRM_touch_GPU_and_seat_stack_are_verified
-    stararch_theme: /usr/share/stararch/phosh/gtk-3.0/gtk.css (overrides @phosh_* colour variables and accent) and gtk-4.0/gtk.css; lock screen wallpaper stararch-lockscreen.svg; reset with stararch-phosh-ctl theme-reset
+    stararch_theme: /usr/share/stararch/phosh/gtk-3.0/gtk.css (overrides @phosh_* colour variables and accent, uses Phosh common.css selectors) and gtk-4.0/gtk.css; lock screen wallpaper stararch-lockscreen.svg; display scale 3 in /etc/phosh/phoc.ini; gtk-theme Adwaita-dark; reset with stararch-phosh-ctl theme-reset
     guarded_session: /usr/local/bin/stararch-phosh-session (waits for DRM, restores rotation, retries quick Phosh crashes with backoff, logs to /var/lib/stararch/session.log)
     diagnostic_fallback: Weston_or_text_console (after_3_quick_Phosh_crashes_or_initramfs_boot_guard_safe_mode)
     control: stararch-phosh-ctl status|dark|light|theme-reset|restart|safe-mode_on|off
@@ -350,10 +350,11 @@ kernel:
       validation: stararch-rotate_portrait_landscape_toggle_and_no_freeze_on_hardware
     - name: stararch_phosh_ui
       base: Phosh_Phoc_squeekboard (stock stack stays; StarArch layer on top)
-      theme: GTK3_Phosh_theme_overriding_@phosh_*_colour_variables_and_GTK4_libadwaita_accent; /usr/share/stararch/phosh; lock_screen_wallpaper_stararch-lockscreen.svg; reset_with_stararch-phosh-ctl_theme-reset
+      theme: GTK3_Phosh_theme_overriding_@phosh_*_colour_variables_and_GTK4_libadwaita_accent_using_real_common.css_selectors; /usr/share/stararch/phosh; lock_screen_wallpaper_stararch-lockscreen.svg; reset_with_stararch-phosh-ctl_theme-reset
+      display: phoc.ini [output:DSI-1] scale=3 (480x987 logical, 1440x2960 panel); change_with_sudo_stararch-phosh-ctl_scale_1..4_plus_restart
       guarded_session: stararch-phosh-session_waits_for_DRM_restores_rotation_retries_quick_crashes; Weston_diagnostic_fallback_after_3_quick_crashes_or_boot_guard_safe_mode; GSK_RENDERER=gl_for_GTK4_apps
-      defaults: dark_scheme; 24h_clock_with_date; battery_percentage_in_top_bar; lock_enabled_immediate; on_screen_keyboard_enabled; Phosh_favorites_Files_Console_browser_Settings_MobileSettings; app-filter-mode_off; lock_screen_notifications; grayscale_font_antialiasing; GNOME_power_plugin_no_suspend
-      control: stararch-phosh-ctl status|dark|light|theme-reset|restart|safe-mode_on|off
+      defaults: dark_scheme; gtk-theme_Adwaita-dark; 24h_clock_with_date; battery_percentage_in_top_bar; lock_enabled_immediate; on_screen_keyboard_enabled; Squeekboard_scale_1.0; Phosh_favorites_Files_Console_browser_Settings_MobileSettings_Rotate; app-filter-mode_empty_all_apps; lock_screen_notifications; media_automount; grayscale_font_antialiasing; GNOME_power_plugin_no_suspend
+      control: stararch-phosh-ctl status|dark|light|theme-reset|scale_1..4|restart|safe-mode_on|off
       state: implemented_unverified
       validation: phoc_and_phosh_stay_up; quick_crash_retry_and_fallback; theme_readable; stararch-phosh-ctl_status
     - name: system_stability_services

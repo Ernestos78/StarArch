@@ -53,7 +53,7 @@ env:
   KERNEL_COMMIT: 8cd9520d35a6c38db6567e97dd93b1f11f185dc6
   KERNEL_URL: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
   BOOT_PARTITION_BYTES: '57671680'
-  STARARCH_SPEC_SHA256: 87eed911bd4627ed44918e04ece6a8878a52288cab430c34ef559aac4689dea1
+  STARARCH_SPEC_SHA256: 088cb05a9c67111d06965278e4b8fbdf72146b3a1e7def69b85ac9e722a31998
 
 jobs:
   # ---------------------------------------------------------------- rootfs ---
@@ -537,6 +537,10 @@ jobs:
           grep -q 'GSK_RENDERER=gl' "$MNT/etc/environment.d/50-stararch-wayland.conf"
           grep -q 'TimeoutStartSec=600' "$MNT/etc/systemd/system/stararch-growfs.service"
           grep -q 'min_free_kbytes=32768' "$MNT/etc/sysctl.d/60-stararch.conf"
+          test -s "$MNT/etc/phosh/phoc.ini"
+          grep -q '^scale = 3$' "$MNT/etc/phosh/phoc.ini"
+          grep -Fq "gtk-theme='Adwaita-dark'" "$MNT/etc/dconf/db/local.d/00-stararch"
+          grep -Fq 'app-filter-mode=[]' "$MNT/etc/dconf/db/local.d/00-stararch"
           grep -q 'SystemMaxUse=100M' "$MNT/etc/systemd/journald.conf.d/50-stararch.conf"
           test -s "$MNT/etc/NetworkManager/conf.d/60-stararch-stability.conf"
           grep -q 'scaling-factor=uint32 2' "$MNT/etc/dconf/db/local.d/00-stararch"

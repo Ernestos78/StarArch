@@ -686,6 +686,10 @@ grep -q 'show-battery-percentage=true' "$MNT/etc/dconf/db/local.d/00-stararch" |
 grep -q 'GSK_RENDERER=gl' "$MNT/etc/environment.d/50-stararch-wayland.conf" || { echo "missing GSK_RENDERER=gl" >&2; umount "$MNT"; exit 1; }
 grep -q 'TimeoutStartSec=600' "$MNT/etc/systemd/system/stararch-growfs.service" || { echo "growfs timeout missing" >&2; umount "$MNT"; exit 1; }
 grep -q 'min_free_kbytes=32768' "$MNT/etc/sysctl.d/60-stararch.conf" || { echo "missing min_free_kbytes tuning" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/phosh/phoc.ini" ] || { echo "missing /etc/phosh/phoc.ini" >&2; umount "$MNT"; exit 1; }
+grep -q '^scale = 3$' "$MNT/etc/phosh/phoc.ini" || { echo "phoc.ini display scale must be 3" >&2; umount "$MNT"; exit 1; }
+grep -Fq "gtk-theme='Adwaita-dark'" "$MNT/etc/dconf/db/local.d/00-stararch" || { echo "missing gtk-theme default" >&2; umount "$MNT"; exit 1; }
+grep -Fq 'app-filter-mode=[]' "$MNT/etc/dconf/db/local.d/00-stararch" || { echo "app-filter-mode must be empty (all apps)" >&2; umount "$MNT"; exit 1; }
 if [ -e "$MNT/usr/lib/firmware/mfc_fw.bin" ]; then echo "ERROR: MFC firmware blob must not be in rootfs image" >&2; umount "$MNT"; exit 1; fi
 for bin in gnome-control-center gnome-software; do
 	if [ -x "$MNT/usr/bin/$bin" ]; then
