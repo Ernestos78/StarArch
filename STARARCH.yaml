@@ -2,7 +2,7 @@ schema_version: 1
 project:
   os_name: StarArch
   status: research_specification
-  updated: 2026-12-29
+  updated: 2027-01-01
   goal: >-
     Build a native Arch Linux ARM system for Samsung Galaxy S9+ SM-G965F
     (star2lte, Exynos 9810), using a mainline Linux kernel and open device
@@ -35,11 +35,14 @@ product:
   base_image: official_generic_aarch64_bootstrap_tarball
   init_system: systemd
   first_ui:
-    shell: Phosh
+    shell: StarArch_Phosh (Phosh_Phoc_squeekboard_with_StarArch_theme_and_guarded_session)
     compositor: Phoc
     on_screen_keyboard: squeekboard
     enable_only_after: DRM_touch_GPU_and_seat_stack_are_verified
-    diagnostic_fallback: Weston_or_text_console
+    stararch_theme: /usr/share/stararch/phosh/gtk-3.0/gtk.css and gtk-4.0/gtk.css; reset with stararch-phosh-ctl theme-reset
+    guarded_session: /usr/local/bin/stararch-phosh-session (waits for DRM, restores rotation, retries quick Phosh crashes with backoff, logs to /var/lib/stararch/session.log)
+    diagnostic_fallback: Weston_or_text_console (after_3_quick_Phosh_crashes_or_initramfs_boot_guard_safe_mode)
+    control: stararch-phosh-ctl status|dark|light|theme-reset|restart|safe-mode_on|off
   packaging:
     deliverable: TWRP_flashable_zip
     filename: StarArch-star2lte-TWRP.zip
@@ -343,11 +346,26 @@ kernel:
       state: unverified; LED_class_enabled; no_board_LED_node_yet
       validation: Linux_LED_class_brightness_and_trigger_interfaces
     - name: manual_screen_rotation
-      state: implemented_unverified; stararch-rotate_script_with_wlr-randr; portrait_landscape_auto-off; no_gyro_dependency
+      state: implemented_unverified; stararch-rotate_script_with_wlr-randr; portrait_landscape_auto-off; no_gyro_dependency; state_restored_by_stararch-phosh-session
       validation: stararch-rotate_portrait_landscape_toggle_and_no_freeze_on_hardware
+    - name: stararch_phosh_ui
+      base: Phosh_Phoc_squeekboard (stock stack stays; StarArch layer on top)
+      theme: GTK3_Phosh_theme_and_GTK4_libadwaita_accent; /usr/share/stararch/phosh; reset_with_stararch-phosh-ctl_theme-reset
+      guarded_session: stararch-phosh-session_waits_for_DRM_restores_rotation_retries_quick_crashes; Weston_diagnostic_fallback_after_3_quick_crashes_or_boot_guard_safe_mode
+      defaults: dark_scheme; 24h_clock_with_date; lock_screen_notifications; grayscale_font_antialiasing; GNOME_power_plugin_no_suspend
+      control: stararch-phosh-ctl status|dark|light|theme-reset|restart|safe-mode_on|off
+      state: implemented_unverified
+      validation: phoc_and_phosh_stay_up; quick_crash_retry_and_fallback; theme_readable; stararch-phosh-ctl_status
     - name: system_stability_services
-      state: configured_unverified; journald_100M; coredump_256M; systemd_watchdog_60s; oomd_limits; Protect_Phosh_OOM; zram_zstd_50pct; swappiness_180; fstrim_weekly; noatime; NetworkManager_connectivity_off
+      state: configured_unverified; journald_100M_runtime_32M; coredump_256M; systemd_watchdog_60s; oomd_limits; Protect_Phosh_OOM; zram_zstd_50pct; swappiness_180; dirty_writeback_16M_64M; watermark_scale_factor_125; UFS_mq-deadline; DefaultDeviceTimeoutSec_20s; fstrim_weekly; noatime; NetworkManager_connectivity_off
       validation: systemctl --failed = 0; scripts/test-stability.sh --full
+    - name: stability_guard_and_recovery
+      health_guard: stararch-health.service_every_30s; restores_GPU_simple_ondemand_CPU_schedutil_zram_swap; restarts_failed_core_units_rate_limited; never_raises_limits
+      boot_guard: initramfs_counts_boots_that_never_reach_userspace; 3_failed_boots_enable_safe_mode_fallback_desktop; stararch-boot-ok.service_clears_counter
+      unit_restarts: greetd_always; NetworkManager_bluetooth_PipeWire_PipeWire-Pulse_WirePlumber_on_failure
+      panic_policy: panic=5; oops=panic; hung_task_panic=1; soft_and_hard_lockup_detectors_panic_with_backtrace_into_ramoops; systemd-pstore_archives_crash_logs; systemd-timesyncd_enabled
+      state: configured_unverified
+      validation: safe_mode_fallback_after_3_failed_boots; stararch-health_restores_governor; pstore_has_backtrace_after_induced_oops
     - name: microSD
       hardware: hybrid_SIM_microSD_slot_on_supported_variants; up_to_400_GB_reported
       mainline_status: >-

@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/logo.svg" width="128" alt="StarArch logo"></p>
 <h1 align="center">StarArch</h1>
 <p align="center"><b>Real Arch Linux ARM on the Samsung Galaxy S9+.</b><br>
-Mainline Linux kernel, Phosh mobile shell, no Android userspace.</p>
+Mainline Linux kernel, StarArch Phosh mobile interface, no Android userspace.</p>
 <p align="center"><code>SM-G965F</code> · <code>star2lte</code> · <code>Exynos 9810</code> · experimental</p>
 <p align="center"><a href="../../actions/workflows/stararch-build.yml"><img src="../../actions/workflows/stararch-build.yml/badge.svg?branch=main" alt="build status"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0-blue" alt="GPL-2.0"></a></p>
 
@@ -24,6 +24,7 @@ Tested on a single phone. "Builds in CI" does not mean "works on hardware".
 |---|---|
 | Boot into Arch Linux ARM | works |
 | Phosh interface | works |
+| StarArch Phosh (StarArch theme, guarded session, fallback desktop, `stararch-phosh-ctl`) | experimental, unverified (built on Phosh/Phoc) |
 | Wi-Fi | worked on an earlier build; the new firmware loading from `VENDOR` is not yet tested on hardware |
 | GNSS / GPS | BLOCKED_BY_NO_MAINLINE_DRIVER: BCM4775 sensor hub, no mainline SPI driver |
 | Accelerometer, gyroscope, compass, light, proximity, pressure | BLOCKED_BY_NO_MAINLINE_DRIVER: BCM4775 sensor hub, no mainline driver; IIO + drivers + iio-sensor-proxy are installed and ready |
@@ -41,7 +42,7 @@ Tested on a single phone. "Builds in CI" does not mean "works on hardware".
 | Vibrator / haptics, notification LED | UNVERIFIED: needs board LED/haptic node |
 | Buttons (Power, Volume, Bixby = KEY_CAMERA) | works (basic input) |
 | Suspend to RAM / deep idle | known risk, unverified; sleep targets stay masked, no s2idle claim |
-| System stability (journald 100M, coredump limit, oomd, fstrim, watchdog) | configured, needs real S9+ test |
+| System stability (journald 100M, coredump limit, oomd, fstrim, watchdog, health guard, boot guard, panic on oops/lockup) | configured, needs real S9+ test |
 | GNOME Settings and Software | planned |
 | Cellular modem | out of scope |
 
@@ -57,7 +58,7 @@ Samsung bootloader -> uniLoader -> Linux 7.1 (mainline + star2lte support)
 | Kernel | upstream Linux v7.1 plus vendored star2lte drivers and device tree |
 | Boot shim | [uniLoader](https://github.com/ivoszbg/uniLoader) |
 | Root filesystem | Arch Linux ARM (aarch64), systemd, NetworkManager, OpenSSH |
-| Interface | Phosh, Phoc, squeekboard |
+| Interface | StarArch Phosh: Phosh, Phoc, squeekboard, StarArch theme and guarded session |
 | Installer | TWRP flashable zip, writes only BOOT and USERDATA; aborts if VENDOR is missing |
 | Firmware | No blobs shipped. Loaded read-only from the phone's stock VENDOR partition at `/vendor` at boot (Wi-Fi, Bluetooth, ABOX DSP). Without VENDOR, Wi-Fi/BT audio do not work |
 
@@ -141,6 +142,39 @@ stararch-rotate status
 A **Rotate screen** launcher is in the app grid. Rotation freezes cannot be
 fixed without real hardware logs.
 
+### StarArch Phosh
+
+StarArch keeps Phosh, Phoc and Squeekboard (the stack that works on the
+phone), and adds its own interface layer on top:
+
+- **Look:** flat black AMOLED panels, Arch blue accent (`#1793d1`) and
+  finger-sized quick settings, switches and sliders. The theme is in
+  `/usr/share/stararch/phosh/` and is installed into the user's GTK 3 and
+  GTK 4 config. GTK 4 apps get the same accent and keep dark/light mode.
+  Reset it with `stararch-phosh-ctl theme-reset`.
+- **Defaults:** dark colour scheme, 24-hour clock with date, notifications on
+  the lock screen, grayscale font smoothing for the Pentile panel, and the
+  GNOME power plugin told not to suspend.
+- **Guarded session:** greetd starts `stararch-phosh-session` instead of
+  `phosh-session`. It waits for `/dev/dri/card0`, restores the saved manual
+  rotation, retries a quick Phosh crash with backoff, and after three quick
+  crashes starts the Weston diagnostic desktop instead of a black screen.
+  Exits go to `/var/lib/stararch/session.log`.
+- **Control:**
+
+```sh
+stararch-phosh-ctl status         # session, theme, scaling, rotation, log
+stararch-phosh-ctl dark           # dark colour scheme
+stararch-phosh-ctl light          # light colour scheme
+stararch-phosh-ctl theme-reset    # restore the StarArch theme files
+stararch-phosh-ctl restart        # restart Phosh via greetd (root)
+stararch-phosh-ctl safe-mode on|off
+```
+
+Not verified on the phone yet. If a selector in the theme is wrong, the
+interface is still usable; run `stararch-phosh-ctl theme-reset` to go back to
+the stock files.
+
 ## <img src="assets/icons/terminal.svg" width="28" align="center" alt=""> Video
 
 Hardware video decode on the Exynos9810 needs the MFC block. Mainline has no
@@ -173,7 +207,26 @@ Test with `scripts/test-video.sh` and `scripts/test-stability.sh --full`.
   the root filesystem is mounted `noatime`; NetworkManager skips the
   connectivity check.
 - Hardware watchdog is pet by systemd (`RuntimeWatchdogSec=60`). Kernel
-  `panic=5` reboots after a panic. `PREEMPT` and `HZ=300` are enabled.
+  `panic=5`, `oops=panic`, `hung_task_panic=1` and the soft/hard lockup
+  detectors reboot into the recovery fallback with the backtrace kept in
+  ramoops. `PREEMPT` and `HZ=300` are enabled.
+- **Health guard:** `stararch-health.service` runs every 30 s and restores
+  the GPU governor to `simple_ondemand`, puts a `performance` CPU policy back
+  to `schedutil`, starts a missing zram swap and restarts failed core units
+  (at most once per 5 minutes each). It never raises a frequency, voltage or
+  thermal limit.
+- **Boot guard:** the initramfs counts boots that never reach userspace.
+  After 3 failed boots it enables safe mode, and the session wrapper starts
+  the Weston diagnostic desktop. A successful boot clears the counter
+  (`stararch-boot-ok.service`). Three quick Phosh crashes do the same without
+  a reboot. Clear it with `stararch-phosh-ctl safe-mode off`.
+- **Fewer stalls:** bounded dirty writeback (16 MB background / 64 MB hard
+  limit), `watermark_scale_factor=125`, the UFS disk on `mq-deadline` with a
+  shallow queue, and a 20 s device timeout. journald keeps 100 MB on disk and
+  at most 32 MB in RAM; `systemd-pstore` stores crash logs; `systemd-timesyncd`
+  keeps the clock (and TLS) correct.
+- **Restart instead of giving up:** greetd always restarts; NetworkManager,
+  Bluetooth, PipeWire, WirePlumber and PipeWire-Pulse restart on failure.
 - **Suspend is not enabled.** Suspend/resume is broken in the reference port,
   and arm64 s2idle is not proven here. Sleep targets stay masked. Auto screen
   off is set to 2 minutes through Phosh idle delay. Do not enable suspend

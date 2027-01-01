@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased (StarArch Phosh and stability, 2027-01-01)
+- UI: StarArch Phosh theme (GTK3 shell: black AMOLED panels, Arch blue accent, finger-sized quick settings; GTK4 accent for libadwaita apps), GTK3 grayscale font settings for the Pentile panel
+- UI: dconf defaults: dark scheme, 24-hour clock with date, lock-screen notifications, privacy defaults, GNOME power plugin told not to suspend (suspend stays disabled)
+- UI: greetd now starts `/usr/local/bin/stararch-phosh-session`: waits for `/dev/dri/card0`, restores manual rotation, retries quick Phosh crashes with backoff, falls back to the Weston diagnostic desktop after 3 quick crashes or boot-guard safe mode, logs exits to `/var/lib/stararch/session.log`
+- UI: add `stararch-phosh-ctl` (status, dark/light, theme-reset, restart, safe-mode on/off)
+- Stability: add `stararch-health.service` (restores GPU `simple_ondemand`, CPU `schedutil`, zram swap, restarts failed core units, rate limited; never raises limits)
+- Stability: boot guard in the initramfs (3 boots without reaching userspace -> safe mode fallback desktop); `stararch-boot-ok.service` clears the counter
+- Stability: greetd restarts always; NetworkManager/Bluetooth/PipeWire/PipeWire-Pulse/WirePlumber restart on failure; thermal and battery guards start before greetd
+- Kernel: `oops=panic`, `hung_task_panic=1`, CI builds with `--lockup` (soft/hard lockup panic with backtrace into ramoops); verify PSTORE and lockup configs
+- Tuning: bounded dirty writeback, `watermark_scale_factor=125`, larger inotify limits, UFS `mq-deadline` shallow queue udev rule, 20 s device timeout, journald 32 MB runtime cap + weekly rotation, enable `systemd-pstore` and `systemd-timesyncd`
+- Tests/docs: `stararch-doctor --full` and `test-stability.sh` check the new guards, Phosh session/theme and safe mode; README StarArch Phosh section; STARARCH.yaml updated
+
 ## Unreleased (stability and daily use, 2026-12-29)
 - Kernel: fix sensor Kconfig names (`IIO_ST_LSM6DSX*`); enable `PM_DEVFREQ`, `DEVFREQ_GOV_SIMPLE_ONDEMAND`, `HZ_300`, `PREEMPT`, `DMA_SHARED_BUFFER`, `SYNC_FILE`; disable lockdep/KASAN/UBSAN/SLUB debug; set default governor `schedutil` on cmdline
 - Kernel: detect `VIDEO_EXYNOS_MFC` in the tree and enable V4L2 M2M only if present; no MFC board node exists, so hardware decode is documented as BLOCKED

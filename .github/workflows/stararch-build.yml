@@ -53,7 +53,7 @@ env:
   KERNEL_COMMIT: 8cd9520d35a6c38db6567e97dd93b1f11f185dc6
   KERNEL_URL: https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
   BOOT_PARTITION_BYTES: '57671680'
-  STARARCH_SPEC_SHA256: e9bf34e5505b307c1d3844e7280e362c8830c3a5177143c9c493e89f36cbb570
+  STARARCH_SPEC_SHA256: 477d3689d742ae3955fb8128c9cc44907c496e226a93fe2654086798eb8372ac
 
 jobs:
   # ---------------------------------------------------------------- rootfs ---
