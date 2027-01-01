@@ -167,8 +167,8 @@ kernel:
       firmware_policy: >-
         Device-only, never ship blobs. The phone's stock VENDOR partition is
         kept and mounted read-only at /vendor at boot; brcmfmac loads
-        brcmfmac4361-pcie.bin/.txt/.clm_blob from /vendor/firmware at runtime
-        via request_firmware(). If VENDOR is missing, boot continues with
+        brcmfmac4361-pcie.bin/.txt/.clm_blob from /vendor/firmware (or
+        /vendor/etc/wifi) at runtime via request_firmware(). If VENDOR is missing, boot continues with
         WLAN=0 and logs "VENDOR not found - WiFi/BT/DSP firmware not loaded.
         Restore stock VENDOR. See firmware/README.md".
       validation: >-
@@ -205,7 +205,7 @@ kernel:
       validation: host_detects_network_interface_and_console
     - name: battery_and_charging
       components: MAX17042_gauge_and_MAX77705_charger
-      state: MAX77705_charging_and_MAX17042_gauge_documented_working_in_reference; battery_guard_80pct_limit_15pct_warn_5pct_poweroff; revalidate_in_StarArch
+      state: MAX77705_charging_and_MAX17042_gauge_documented_working_in_reference; battery_guard_80pct_limit_15pct_warn_5pct_poweroff_never_while_charging; revalidate_in_StarArch
       validation: battery_capacity_voltage_current_and_safe_charging_on_hardware
     - name: audio
       state: >-
@@ -543,7 +543,7 @@ rootfs:
   firmware:
     policy: device-only, never ship blobs
     vendor_partition_mount: read-only_at_/vendor_in_initramfs_and_fstab
-    firmware_links: /lib/firmware/brcm/brcmfmac4361-pcie.{bin,txt,clm_blob}, /lib/firmware/brcm/BCM4361B2.hcd, /lib/firmware/calliope_*.bin from /vendor/firmware
+    firmware_links: /lib/firmware/brcm/brcmfmac4361-pcie.{bin,txt,clm_blob}, /lib/firmware/brcm/BCM4361B2.hcd, /lib/firmware/calliope_*.bin from /vendor/firmware (Wi-Fi also from /vendor/etc/wifi)
     wifi_driver_module: brcmfmac (loaded after VENDOR firmware links exist)
     default_WLAN: 0
     WLAN_without_VENDOR: 0

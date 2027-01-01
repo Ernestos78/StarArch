@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (general bug fixes, 2027-01-01)
+- Firmware: the initramfs firmware symlinks pointed at `/newroot/vendor/...`, which no longer exists after `switch_root`, so they were dead until the systemd service repaired them. Link targets are now rewritten to their post-`switch_root` path
+- Firmware: Wi-Fi firmware is also looked up in `/vendor/etc/wifi` (Samsung VENDOR layout on some builds) in the initramfs, `stararch-firmware`, `extract-firmware.sh` and the docs
+- Battery guard: it read `online` from the battery node (which normally has no such file), so it could warn or power off at 5% while the phone was charging. It now treats the battery as charging when its status is Charging/Full or any supply is online; it also re-applies the 80% charge limit every loop and resets the low-battery warning after a charge
+- Rotation: `stararch-rotate toggle` asks the compositor (`wlr-randr`) instead of trusting a possibly stale state file
+- Bluetooth: `zrn-bluetooth` waits longer for the UART and exits quietly (no failed unit, no tight restart loop) when the UART is absent; the unit has a start limit and 10 s restart delay
+- Charging: the 43 C CPU cap only lowers `scaling_max_freq` (never raises a lower thermal or user cap) and restores only the value it set
+- USB gadget: no UDC or a failed UDC bind is logged and the unit exits cleanly instead of showing a failed service on every boot
+- `stararch-phosh-ctl safe-mode on|off` now needs root (the marker lives in root-owned `/run/stararch`) and reports a write error instead of claiming success; `stararch-doctor --full` also lists `/vendor/etc/wifi`
+
 ## Unreleased (StarArch Phosh round 2, 2027-01-01)
 - UI: Phosh theme now overrides Phosh's own `@phosh_*` colour variables (`phosh_fg_color`, `phosh_bg_color`, `phosh_button_bg_color`, `phosh_notification_bg_color`, `phosh_action_bg_color`, `phosh_activity_bg_color`, borders, emergency button), so top panel, quick settings, notification cards, status pages and lockscreen change together; real selectors (`phosh-top-panel-bg`, `phosh-lockscreen-bg`, `.phosh-topbar-button`, `#phosh-lockscreen-clock`, `#phosh-lockscreen-date`)
 - UI: new dark lock screen wallpaper `stararch-lockscreen.svg`; dconf sets it for the lock screen

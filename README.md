@@ -60,7 +60,7 @@ Samsung bootloader -> uniLoader -> Linux 7.1 (mainline + star2lte support)
 | Root filesystem | Arch Linux ARM (aarch64), systemd, NetworkManager, OpenSSH |
 | Interface | StarArch Phosh: Phosh, Phoc, squeekboard, StarArch theme and guarded session |
 | Installer | TWRP flashable zip, writes only BOOT and USERDATA; aborts if VENDOR is missing |
-| Firmware | No blobs shipped. Loaded read-only from the phone's stock VENDOR partition at `/vendor` at boot (Wi-Fi, Bluetooth, ABOX DSP). Without VENDOR, Wi-Fi/BT audio do not work |
+| Firmware | No blobs shipped. Loaded read-only from the phone's stock VENDOR partition at `/vendor` at boot (Wi-Fi from `/vendor/firmware` or `/vendor/etc/wifi`, Bluetooth and ABOX DSP from `/vendor/firmware`). Without VENDOR, Wi-Fi/BT audio do not work |
 
 ## <img src="assets/icons/download.svg" width="28" align="center" alt=""> Install
 
@@ -209,7 +209,8 @@ Test with `scripts/test-video.sh` and `scripts/test-stability.sh --full`.
 - Thermal guard: 75C soft cap (80% of stock max), 85C warning, 95C clean
   poweroff. Edit `/etc/stararch/thermal.conf`.
 - Battery guard: 80% charge limit where the charger supports it, 15% warning,
-  5% safe shutdown. Edit `/etc/stararch/battery.conf`.
+  5% safe shutdown. It never warns or powers off while the phone is charging
+  (battery status or any supply online). Edit `/etc/stararch/battery.conf`.
 - zram uses zstd at 50% of RAM, `vm.swappiness=180`; `systemd-oomd` is enabled
   and Phosh/Phoc are protected from OOM kill (`OOMScoreAdjust=-500`).
 - journald limit is 100 MB; coredumps are limited; `fstrim.timer` runs weekly;
