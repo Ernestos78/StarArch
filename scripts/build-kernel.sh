@@ -261,10 +261,16 @@ fi
 # ramoops) instead of hanging silently until the hardware watchdog.
 if [ -n "$LOCKUP" ]; then
 	cfg --enable SOFTLOCKUP_DETECTOR
-	cfg --enable BOOTPARAM_SOFTLOCKUP_PANIC
+	# BOOTPARAM_SOFTLOCKUP_PANIC is an int in Linux 7.1: the panic threshold
+	# in multiples of 20 s. 1 = panic on the first soft lockup report.
+	cfg --set-val BOOTPARAM_SOFTLOCKUP_PANIC 1
 	cfg --enable HARDLOCKUP_DETECTOR
 	cfg --enable HARDLOCKUP_DETECTOR_PREFER_BUDDY
 	cfg --enable BOOTPARAM_HARDLOCKUP_PANIC
+	cfg --enable DETECT_HUNG_TASK
+	# BOOTPARAM_HUNG_TASK_PANIC is an int: panic when this many hung tasks
+	# are found in one scan.
+	cfg --set-val BOOTPARAM_HUNG_TASK_PANIC 1
 fi
 # Everything below this line is a block that hangs the bus when it is read
 # while gated or unpowered, so each one is a switch, off by default.
@@ -400,21 +406,27 @@ for sym in THERMAL CPU_THERMAL ENERGY_MODEL WATCHDOG S3C2410_WATCHDOG ZRAM ZRAM_
 	}
 done
 if [ -n "$LOCKUP" ]; then
-	# Soft lockup panic is required; the hard lockup detector depends on
-	# arm64 perf/buddy support in the tree, so it is reported, not fatal
-	# (the hardware watchdog still resets a hard hang).
-	for sym in SOFTLOCKUP_DETECTOR BOOTPARAM_SOFTLOCKUP_PANIC; do
+	# Soft lockup + hung task panic are required; the hard lockup detector
+	# depends on arm64 perf/buddy support in the tree, so it is reported,
+	# not fatal (the hardware watchdog still resets a hard hang).
+	for sym in SOFTLOCKUP_DETECTOR DETECT_HUNG_TASK; do
 		grep -qx "CONFIG_${sym}=y" out/.config || {
 			echo "ERROR: required lockup-panic kernel option CONFIG_${sym} is not enabled" >&2
 			exit 1
 		}
 	done
-	if grep -qx 'CONFIG_HARDLOCKUP_DETECTOR=y' out/.config || grep -qx 'CONFIG_HARDLOCKUP_DETECTOR_BUDDY=y' out/.config; then
+	for sym in BOOTPARAM_SOFTLOCKUP_PANIC BOOTPARAM_HUNG_TASK_PANIC; do
+		grep -Eq "^CONFIG_${sym}=[1-9][0-9]*$" out/.config || {
+			echo "ERROR: required lockup-panic kernel option CONFIG_${sym} must be a non-zero int" >&2
+			exit 1
+		}
+	done
+	if grep -qx 'CONFIG_HARDLOCKUP_DETECTOR=y' out/.config; then
 		echo "lockup: hard lockup detector enabled"
 	else
 		echo "NOTE: hard lockup detector is not available in this tree; soft lockup panic + hardware watchdog remain" >&2
 	fi
-	grep -E '^CONFIG_(SOFTLOCKUP_DETECTOR|BOOTPARAM_SOFTLOCKUP_PANIC|HARDLOCKUP_DETECTOR|BOOTPARAM_HARDLOCKUP_PANIC)=' out/.config || true
+	grep -E '^CONFIG_(SOFTLOCKUP_DETECTOR|BOOTPARAM_SOFTLOCKUP_PANIC|DETECT_HUNG_TASK|BOOTPARAM_HUNG_TASK_PANIC|HARDLOCKUP_DETECTOR|BOOTPARAM_HARDLOCKUP_PANIC)=' out/.config || true
 fi
 if [ "$HAS_EXYNOS_MFC" = 1 ]; then
 	grep -Eq '^CONFIG_VIDEO_EXYNOS_MFC=[ym]$' out/.config || {
