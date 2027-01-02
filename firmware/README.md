@@ -53,6 +53,9 @@ Check your phone with:
 ls /vendor/firmware
 ```
 
+On some Samsung VENDOR builds the Wi-Fi files are in `/vendor/etc/wifi/`
+instead of `/vendor/firmware/`. StarArch checks both locations.
+
 `scripts/extract-firmware.sh` only explains this. It does not download or copy
 anything into the repository.
 
@@ -110,6 +113,9 @@ Verifică telefonul cu:
 ```
 ls /vendor/firmware
 ```
+
+Pe unele versiuni Samsung VENDOR fișierele Wi-Fi sunt în `/vendor/etc/wifi/`
+în loc de `/vendor/firmware/`. StarArch verifică ambele locații.
 
 `scripts/extract-firmware.sh` doar explică acest lucru. Nu descarcă și nu copiază
 nimic în depozit.

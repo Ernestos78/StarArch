@@ -1,9 +1,10 @@
 #!/bin/bash
-# Build the zboot boot image for the Galaxy S9 (starlte): mainline 7.1 kernel
-# with the Exynos 9810 drivers of the S9+ port (third_party/s9plus), our
-# initramfs built in, wrapped in uniLoader, packed as a Samsung boot image.
+# Build the StarArch boot image (Galaxy S9+ star2lte by default; --device
+# starlte for the S9): mainline 7.1 kernel with the Exynos 9810 drivers of the
+# S9+ port (third_party/s9plus), our initramfs built in, wrapped in uniLoader,
+# packed as a Samsung boot image.
 #
-#   scripts/build-boot.sh <name> [options]
+#   scripts/build-kernel.sh <name> [options]
 #     --fallback boot|recovery   where a watchdog reset / panic lands (default
 #                                boot: TWRP on BOOT, this image on RECOVERY)
 #     --no-ufs                   leave the UFS host disabled
@@ -19,7 +20,7 @@
 #     --sensors                  IIO sensors + NFC/thermal/LED kernel support
 #     --pm-debug                 suspend stage tests and device PM diagnostics
 #     --lockup                   soft/hard lockup detectors that panic (backtrace in ramoops)
-#     --cmdline "..."            extra kernel command line (zboot.rescue=1 ...)
+#     --cmdline "..."            extra kernel command line (stararch.rescue=1 forces the initramfs rescue console)
 #
 # Output: out/<name>.img (+ .config, .dts, .sha256). Runs unprivileged; the
 # toolchain, kernel tree and busybox live under build/.
@@ -39,7 +40,9 @@ FALLBACK=boot
 DTS_FLAGS=()
 EXTRA=
 UFS=1 ACPM= CPUFREQ= GPU= DECON= WLAN= SENSORS= PMDEBUG= LOCKUP=
-REF_OVERRIDE=
+# REF_OVERRIDE may come from the environment or --ref. Keep the environment
+# value, but define it so 'set -u' does not fail when neither is given.
+REF_OVERRIDE=${REF_OVERRIDE:-}
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--device) DEVICE=$2; shift ;;
@@ -261,10 +264,16 @@ fi
 # ramoops) instead of hanging silently until the hardware watchdog.
 if [ -n "$LOCKUP" ]; then
 	cfg --enable SOFTLOCKUP_DETECTOR
-	cfg --enable BOOTPARAM_SOFTLOCKUP_PANIC
+	# BOOTPARAM_SOFTLOCKUP_PANIC is an int in Linux 7.1: the panic threshold
+	# in multiples of 20 s. 1 = panic on the first soft lockup report.
+	cfg --set-val BOOTPARAM_SOFTLOCKUP_PANIC 1
 	cfg --enable HARDLOCKUP_DETECTOR
 	cfg --enable HARDLOCKUP_DETECTOR_PREFER_BUDDY
 	cfg --enable BOOTPARAM_HARDLOCKUP_PANIC
+	cfg --enable DETECT_HUNG_TASK
+	# BOOTPARAM_HUNG_TASK_PANIC is an int: panic when this many hung tasks
+	# are found in one scan.
+	cfg --set-val BOOTPARAM_HUNG_TASK_PANIC 1
 fi
 # Everything below this line is a block that hangs the bus when it is read
 # while gated or unpowered, so each one is a switch, off by default.
@@ -353,7 +362,10 @@ cfg --set-str LOCALVERSION "-stararch"
 # The watchdog is armed by uniLoader and again by the clock-gates node, then
 # taken over by s3c2410_wdt (tmr_atboot). The kernel pets it until userspace
 # opens /dev/watchdog, so a wedged kernel resets into the fallback target.
-CMDLINE="console=tty0 console=ramoops-1 loglevel=7 panic=5 keep_bootcon maxcpus=8 cpufreq.default_governor=schedutil s9p_vendor_m3_defaults s3c2410_wdt.tmr_atboot=1 s3c2410_wdt.tmr_margin=60${EXTRA:+ $EXTRA}"
+# oops=panic + panic=5: an oops or lockup reboot cleanly into the fallback
+# target (recovery) with the backtrace kept in ramoops, instead of limping on
+# in a broken state. hung_task_panic=1 catches a task stuck in D state.
+CMDLINE="console=tty0 console=ramoops-1 loglevel=7 panic=5 oops=panic hung_task_panic=1 keep_bootcon maxcpus=8 cpufreq.default_governor=schedutil s9p_vendor_m3_defaults s3c2410_wdt.tmr_atboot=1 s3c2410_wdt.tmr_margin=60${EXTRA:+ $EXTRA}"
 cfg --set-str CMDLINE "$CMDLINE"
 make -s O=out olddefconfig
 if [ -n "$WLAN" ]; then
@@ -390,12 +402,35 @@ if [ -n "$GPU" ]; then
 	grep -E '^CONFIG_DEVFREQ_GOV_(SIMPLE_ONDEMAND|PERFORMANCE)=' out/.config || true
 fi
 grep -qx 'CONFIG_HZ=300' out/.config || { echo "ERROR: CONFIG_HZ must be 300" >&2; exit 1; }
-for sym in THERMAL CPU_THERMAL ENERGY_MODEL WATCHDOG S3C2410_WATCHDOG ZRAM ZRAM_BACKEND_ZSTD; do
+for sym in THERMAL CPU_THERMAL ENERGY_MODEL WATCHDOG S3C2410_WATCHDOG ZRAM ZRAM_BACKEND_ZSTD PSTORE PSTORE_RAM; do
 	grep -Eq "^CONFIG_${sym}=[ym]$" out/.config || {
 		echo "ERROR: required stability kernel option CONFIG_${sym} is not enabled" >&2
 		exit 1
 	}
 done
+if [ -n "$LOCKUP" ]; then
+	# Soft lockup + hung task panic are required; the hard lockup detector
+	# depends on arm64 perf/buddy support in the tree, so it is reported,
+	# not fatal (the hardware watchdog still resets a hard hang).
+	for sym in SOFTLOCKUP_DETECTOR DETECT_HUNG_TASK; do
+		grep -qx "CONFIG_${sym}=y" out/.config || {
+			echo "ERROR: required lockup-panic kernel option CONFIG_${sym} is not enabled" >&2
+			exit 1
+		}
+	done
+	for sym in BOOTPARAM_SOFTLOCKUP_PANIC BOOTPARAM_HUNG_TASK_PANIC; do
+		grep -Eq "^CONFIG_${sym}=[1-9][0-9]*$" out/.config || {
+			echo "ERROR: required lockup-panic kernel option CONFIG_${sym} must be a non-zero int" >&2
+			exit 1
+		}
+	done
+	if grep -qx 'CONFIG_HARDLOCKUP_DETECTOR=y' out/.config; then
+		echo "lockup: hard lockup detector enabled"
+	else
+		echo "NOTE: hard lockup detector is not available in this tree; soft lockup panic + hardware watchdog remain" >&2
+	fi
+	grep -E '^CONFIG_(SOFTLOCKUP_DETECTOR|BOOTPARAM_SOFTLOCKUP_PANIC|DETECT_HUNG_TASK|BOOTPARAM_HUNG_TASK_PANIC|HARDLOCKUP_DETECTOR|BOOTPARAM_HARDLOCKUP_PANIC)=' out/.config || true
+fi
 if [ "$HAS_EXYNOS_MFC" = 1 ]; then
 	grep -Eq '^CONFIG_VIDEO_EXYNOS_MFC=[ym]$' out/.config || {
 		echo "WARNING: VIDEO_EXYNOS_MFC exists but is not enabled (missing dependency)" >&2

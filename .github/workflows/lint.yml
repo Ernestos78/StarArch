@@ -11,7 +11,7 @@ jobs:
       - name: Shell syntax
         run: |
           for f in scripts/*.sh ci/*.sh; do bash -n "$f"; done
-          for f in rootfs/overlay/usr/local/sbin/*; do sh -n "$f"; done
+          for f in rootfs/overlay/usr/local/sbin/* rootfs/overlay/usr/local/bin/* initramfs/stararch-init; do sh -n "$f"; done
       - name: Python syntax
         run: python3 -m py_compile kernel/*.py third_party/bluetooth/patch-btbcm.py
       - name: Charging policy tests

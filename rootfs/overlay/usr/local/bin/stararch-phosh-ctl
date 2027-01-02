@@ -1,0 +1,182 @@
+#!/bin/sh
+# StarArch Phosh control.
+#   stararch-phosh-ctl status            session, theme, scale, rotation, log
+#   stararch-phosh-ctl dark|light        switch colour scheme and GTK 3 theme
+#   stararch-phosh-ctl theme-reset       restore the StarArch theme files
+#   stararch-phosh-ctl scale [N]         show or set the display scale (root for set)
+#   stararch-phosh-ctl restart           restart Phosh via greetd (root)
+#   stararch-phosh-ctl safe-mode on|off  force/clear the fallback desktop (root)
+set -u
+SHARE=/usr/share/stararch/phosh
+PHOC_INI=/etc/phosh/phoc.ini
+USERDIR="${HOME:-/home/stararch}/.config"
+
+usage() {
+	echo "usage: stararch-phosh-ctl status|dark|light|theme-reset|scale [1|1.5|2|2.5|3]|restart|safe-mode on|off" >&2
+}
+
+running() {
+	command -v pgrep >/dev/null 2>&1 || return 1
+	pgrep -x "$1" >/dev/null 2>&1
+}
+
+phoc_scale() {
+	if [ -r "$PHOC_INI" ]; then
+		v=$(sed -n 's/^[[:space:]]*scale[[:space:]]*=[[:space:]]*//p' "$PHOC_INI" 2>/dev/null | head -n 1)
+		if [ -n "$v" ]; then
+			printf '%s\n' "$v"
+			return 0
+		fi
+	fi
+	echo auto
+}
+
+status() {
+	echo "=== StarArch Phosh ==="
+	if running phoc; then echo "compositor: phoc running"; else echo "compositor: phoc not running"; fi
+	if running phosh; then echo "shell: phosh running"; else echo "shell: phosh not running"; fi
+	echo "greetd: $(systemctl is-active greetd 2>/dev/null || echo '?')"
+	echo "display scale (phoc.ini): $(phoc_scale)"
+	if command -v wlr-randr >/dev/null 2>&1; then
+		out=$(wlr-randr 2>/dev/null | awk '/^[^ ]/ {print $1; exit}')
+		if [ -n "$out" ]; then
+			wlr-randr --output "$out" 2>/dev/null | grep -E 'Scale:|Transform:|Mode:' | sed 's/^ */compositor: /' || true
+		fi
+	fi
+	echo "rotation: $(cat /var/lib/stararch/rotation 2>/dev/null || echo portrait)"
+	if [ -e /run/stararch/safe-mode ]; then echo "safe mode: ON"; else echo "safe mode: off"; fi
+	for f in "$USERDIR/gtk-3.0/gtk.css" "$USERDIR/gtk-4.0/gtk.css"; do
+		if [ -s "$f" ]; then echo "theme: $f"; else echo "theme missing: $f (run theme-reset)"; fi
+	done
+	if command -v gsettings >/dev/null 2>&1; then
+		echo "scaling-factor: $(gsettings get org.gnome.desktop.interface scaling-factor 2>/dev/null || echo '?')"
+		echo "color-scheme: $(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null || echo '?')"
+		echo "gtk-theme: $(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null || echo '?')"
+	fi
+	# short device summary (read-only)
+	maxc=""
+	for z in /sys/class/thermal/thermal_zone*/temp; do
+		[ -r "$z" ] || continue
+		t=$(cat "$z" 2>/dev/null || true)
+		case "$t" in ''|*[!0-9-]*) continue ;; esac
+		c=$((t / 1000))
+		if [ -z "$maxc" ] || [ "$c" -gt "$maxc" ]; then maxc=$c; fi
+	done
+	[ -n "$maxc" ] && echo "max temperature: ${maxc}C"
+	for g in /sys/class/devfreq/*.gpu /sys/class/devfreq/*gpu* /sys/class/devfreq/*.mali; do
+		[ -d "$g" ] && echo "GPU governor: $(cat "$g/governor" 2>/dev/null || echo '?')"
+	done
+	for b in /sys/class/power_supply/*; do
+		[ "$(cat "$b/type" 2>/dev/null || true)" = Battery ] || continue
+		echo "battery: $(cat "$b/capacity" 2>/dev/null || echo '?')% $(cat "$b/status" 2>/dev/null || true)"
+		break
+	done
+	echo "wlan0: $(cat /sys/class/net/wlan0/operstate 2>/dev/null || echo absent)"
+	if [ -e /var/lib/stararch/session.log ]; then
+		echo "last session log:"
+		tail -n 5 /var/lib/stararch/session.log 2>/dev/null || true
+	fi
+}
+
+set_scheme() {
+	# $1 = color-scheme, $2 = GTK 3 theme
+	if ! command -v gsettings >/dev/null 2>&1; then
+		echo "stararch-phosh-ctl: gsettings is not installed" >&2
+		exit 1
+	fi
+	if gsettings set org.gnome.desktop.interface color-scheme "$1" &&
+		gsettings set org.gnome.desktop.interface gtk-theme "$2"; then
+		echo "color-scheme=$1 gtk-theme=$2"
+	else
+		echo "stararch-phosh-ctl: could not set the colour scheme (is the session DBus running?)" >&2
+		exit 1
+	fi
+}
+
+set_scale() {
+	val=${1:-}
+	if [ -z "$val" ]; then
+		echo "display scale: $(phoc_scale)"
+		return 0
+	fi
+	case "$val" in
+	*[!0-9.]*|.*|*.) echo "stararch-phosh-ctl: scale must be a number from 1 to 4" >&2; return 1 ;;
+	esac
+	if ! awk -v v="$val" 'BEGIN { exit !(v >= 1 && v <= 4) }'; then
+		echo "stararch-phosh-ctl: scale must be between 1 and 4" >&2
+		return 1
+	fi
+	if [ "$(id -u)" -ne 0 ]; then
+		echo "stararch-phosh-ctl: setting the scale needs root (sudo stararch-phosh-ctl scale $val)" >&2
+		return 1
+	fi
+	mkdir -p /etc/phosh || return 1
+	cat > "$PHOC_INI" <<EOF || return 1
+# StarArch Phoc compositor configuration.
+# phosh-session uses /etc/phosh/phoc.ini instead of /usr/share/phosh/phoc.ini
+# when this file exists.
+#
+# The S9+ panel is 1440x2960 at about 530 dpi. Scale 3 gives a 480x987 logical
+# screen. 2 gives a larger 720x1480 layout; 2.5 is in between.
+[output:DSI-1]
+scale = $val
+EOF
+	echo "display scale set to $val; run: sudo stararch-phosh-ctl restart"
+}
+
+reset_theme() {
+	mkdir -p "$USERDIR/gtk-3.0" "$USERDIR/gtk-4.0" || exit 1
+	cp "$SHARE/gtk-3.0/gtk.css" "$USERDIR/gtk-3.0/gtk.css" || exit 1
+	cp "$SHARE/gtk-4.0/gtk.css" "$USERDIR/gtk-4.0/gtk.css" || exit 1
+	echo "theme files restored from $SHARE"
+}
+
+case "${1:-status}" in
+status) status ;;
+dark) set_scheme prefer-dark Adwaita-dark ;;
+light) set_scheme default Adwaita ;;
+theme-reset) reset_theme ;;
+scale) set_scale "${2:-}" ;;
+restart)
+	if [ "$(id -u)" -ne 0 ]; then
+		echo "stararch-phosh-ctl: restart needs root (sudo stararch-phosh-ctl restart)" >&2
+		exit 1
+	fi
+	systemctl restart greetd
+	;;
+safe-mode)
+	# /run/stararch is owned by root, so writing or removing the marker needs root.
+	if [ "$(id -u)" -ne 0 ]; then
+		echo "stararch-phosh-ctl: safe-mode needs root (sudo stararch-phosh-ctl safe-mode $2)" >&2
+		exit 1
+	fi
+	case "${2:-}" in
+	on)
+		mkdir -p /run/stararch 2>/dev/null || true
+		if : > /run/stararch/safe-mode; then
+			echo "safe mode ON for this boot; run: sudo stararch-phosh-ctl restart"
+		else
+			echo "stararch-phosh-ctl: could not write /run/stararch/safe-mode" >&2
+			exit 1
+		fi
+		;;
+	off)
+		if rm -f /run/stararch/safe-mode; then
+			echo "safe mode OFF"
+		else
+			echo "stararch-phosh-ctl: could not remove /run/stararch/safe-mode" >&2
+			exit 1
+		fi
+		;;
+	*)
+		usage
+		exit 2
+		;;
+	esac
+	;;
+-h|--help|help) usage ;;
+*)
+	usage
+	exit 2
+	;;
+esac

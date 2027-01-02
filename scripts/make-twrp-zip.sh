@@ -121,9 +121,10 @@ Readback verification after each write + read-only e2fsck on USERDATA.
 Leave phone in TWRP; no auto reboot.
 
 Rootfs: GPT PARTNAME=USERDATA, ext4 label STARARCH, /etc/stararch-release,
-/sbin/init, Arch systemd. First boot: USB serial (ttyGS0) or display; SSH
-key-only if authorized key was injected at build. Users root and stararch have the
-password 1234 (console, SSH for stararch, sudo); change it with `passwd`.
+/sbin/init, Arch systemd. First boot: USB serial (ttyGS0) or display. SSH for
+stararch uses the default password 1234 or a public key injected at build
+(root cannot log in over SSH). Users root and stararch have the password 1234
+(console, SSH for stararch, sudo); change it with `passwd`.
 
 Recovery after failure: restore TWRP backup; or stock firmware via Odin/Heimdall;
 do not restore EFS/modem unless you have verified backups and explicit recovery.

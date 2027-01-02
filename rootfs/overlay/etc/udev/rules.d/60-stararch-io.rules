@@ -1,0 +1,4 @@
+# StarArch block tuning for the UFS disk (SCSI disk sda).
+# Shallow queue + deadline scheduler keeps foreground reads responsive and
+# avoids scheduler overhead on the fast UFS device.
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="sd[a-z]", ATTR{queue/scheduler}="mq-deadline", ATTR{queue/nr_requests}="128", ATTR{queue/read_ahead_kb}="128", ATTR{queue/rq_affinity}="2", ATTR{queue/add_random}="0"

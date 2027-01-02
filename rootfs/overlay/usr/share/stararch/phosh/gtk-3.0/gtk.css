@@ -1,0 +1,86 @@
+/* StarArch Phosh theme (GTK 3), loaded by Phosh from ~/.config/gtk-3.0/gtk.css.
+ *
+ * Palette: flat black AMOLED surfaces, Arch blue accent (#1793d1), light text.
+ * Phosh draws its shell with its own colour variables (@phosh_*). Overriding
+ * them recolours the top panel, quick settings, notification cards, status
+ * pages and lockscreen together, so nothing depends on fragile widget paths.
+ * Selectors below use the names from Phosh's src/stylesheet/common.css.
+ * Reset with: stararch-phosh-ctl theme-reset */
+
+@define-color phosh_fg_color #eceef4;
+@define-color phosh_bg_color #000000;
+@define-color phosh_borders_color #262b3a;
+@define-color phosh_notification_bg_color #151821;
+@define-color phosh_action_bg_color #1d2230;
+@define-color phosh_activity_bg_color #151821;
+@define-color phosh_button_bg_color #171b26;
+@define-color phosh_button_hover_bg_color #202639;
+@define-color phosh_button_active_bg_color #2a3147;
+@define-color phosh_emergency_button_bg_color #d0342c;
+@define-color phosh_emergency_button_fg_color #ffffff;
+@define-color phosh_splash_bg_color #000000;
+@define-color phosh_splash_fg_color #eceef4;
+
+/* Arch blue accent: GTK widgets, Phosh quick settings (:checked) and focus rings. */
+@define-color theme_selected_bg_color #1793d1;
+@define-color theme_selected_fg_color #ffffff;
+@define-color accent_bg_color #1793d1;
+@define-color accent_fg_color #ffffff;
+@define-color accent_color #1793d1;
+@define-color theme_fg_color #eceef4;
+@define-color theme_bg_color #0b0d12;
+@define-color theme_base_color #151821;
+@define-color theme_text_color #eceef4;
+
+/* Pure black layers behind the Phosh surfaces (AMOLED friendly). */
+phosh-top-panel-bg,
+phosh-lockscreen-bg,
+.phosh-lockshield,
+.phosh-settings-menu,
+widget.phosh-settings-menu > scrolledwindow {
+  background-color: #000000;
+}
+
+/* Touch targets: the compositor runs at scale 3, so these stay finger sized. */
+phosh-quick-setting {
+  min-height: 48px;
+  border-radius: 99px;
+}
+.phosh-topbar-button {
+  border-radius: 99px;
+}
+#system-menu button,
+.phosh-gear-button,
+#phosh-notifications-clear-all-btn {
+  border-radius: 99px;
+}
+scale slider {
+  min-width: 28px;
+  min-height: 28px;
+}
+scale trough {
+  min-height: 6px;
+  border-radius: 3px;
+}
+switch {
+  border-radius: 999px;
+}
+
+/* Cards: a very subtle outline so dark cards separate on pure black. */
+phosh-notification-frame .notification-container,
+phosh-media-player,
+.phosh-status-page,
+.phosh-settings-list-box {
+  border: 1px solid alpha(@phosh_fg_color, 0.07);
+}
+
+/* Overview and lockscreen: keep labels readable on the star wallpapers. */
+phosh-home:not(.p-solid) phosh-app-grid label,
+phosh-home:not(.p-solid) .phosh-topbar-clock,
+#phosh-lockscreen-clock,
+#phosh-lockscreen-date,
+.phosh-lockscreen-arrow + label,
+.phosh-lockscreen-unlocker > label,
+.phosh-lockscreen-status-icons {
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+}

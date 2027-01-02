@@ -3,10 +3,85 @@ picture-uri='file:///usr/share/backgrounds/stararch.svg'
 picture-uri-dark='file:///usr/share/backgrounds/stararch.svg'
 picture-options='zoom'
 
+[org/gnome/desktop/screensaver]
+picture-uri='file:///usr/share/backgrounds/stararch-lockscreen.svg'
+picture-uri-dark='file:///usr/share/backgrounds/stararch-lockscreen.svg'
+picture-options='zoom'
+lock-enabled=true
+lock-delay=0
+
 [org/gnome/desktop/interface]
 scaling-factor=uint32 2
 text-scaling-factor=1.0
 enable-animations=true
+color-scheme='prefer-dark'
+# GTK 3 apps do not read color-scheme; gtk-theme keeps them dark too.
+gtk-theme='Adwaita-dark'
+icon-theme='Adwaita'
+accent-color='blue'
+font-name='Cantarell 11'
+document-font-name='Cantarell 11'
+monospace-font-name='DejaVu Sans Mono 10'
+clock-format='24h'
+clock-show-date=true
+clock-show-weekday=false
+show-battery-percentage=true
+gtk-dialogs-use-header=true
+font-antialiasing='grayscale'
+font-hinting='slight'
 
 [org/gnome/desktop/session]
 idle-delay=uint32 120
+
+[org/gnome/desktop/notifications]
+show-banners=true
+show-in-lock-screen=true
+# Phosh's own key name (both spellings are kept; the unused one is ignored).
+show-in-lockscreen=true
+
+[org/gnome/desktop/media-handling]
+# Mount microSD cards and USB drives in Files.
+automount=true
+automount-open=false
+
+[org/gnome/desktop/privacy]
+report-technical-problems=false
+send-software-usage-stats=false
+remember-recent-files=true
+
+[org/gnome/desktop/sound]
+event-sounds=true
+input-feedback-sounds=false
+
+# Phosh uses the on-screen keyboard; keep it enabled for all touch apps.
+[org/gnome/desktop/a11y/applications]
+screen-keyboard-enabled=true
+
+# Phosh handles the power button and screen blanking itself. Stop the GNOME
+# settings daemon from trying to suspend, because suspend is not enabled.
+[org/gnome/settings-daemon/plugins/power]
+idle-dim=true
+sleep-inactive-ac-type='nothing'
+sleep-inactive-battery-type='nothing'
+power-button-action='nothing'
+
+# Touch-first window handling: no edge tiling, no modal dialog reparenting.
+[org/gnome/mutter]
+edge-tiling=false
+dynamic-workspaces=false
+attach-modal-dialogs=false
+
+# StarArch Phosh defaults (schema sm.puri.phosh, path /sm/puri/phosh/).
+# Favorites: Files, Console, browser, Settings, Mobile Settings and Rotate
+# screen (missing apps are ignored by Phosh). Empty app-filter-mode shows every
+# installed app in the grid, including desktop apps such as Firefox.
+[sm/puri/phosh]
+favorites=['org.gnome.Nautilus.desktop', 'org.gnome.Console.desktop', 'org.gnome.Epiphany.desktop', 'firefox.desktop', 'org.gnome.Settings.desktop', 'mobi.phosh.MobileSettings.desktop', 'stararch-rotate.desktop']
+app-filter-mode=[]
+enable-suspend=false
+shell-layout='device'
+
+# Keep the on-screen keyboard at its standard height (Squeekboard scale 1.0).
+[sm/puri/Squeekboard]
+scale-in-horizontal-screen-orientation=1.0
+scale-in-vertical-screen-orientation=1.0

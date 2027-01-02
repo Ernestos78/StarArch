@@ -2,7 +2,7 @@ schema_version: 1
 project:
   os_name: StarArch
   status: research_specification
-  updated: 2026-12-29
+  updated: 2027-01-01
   goal: >-
     Build a native Arch Linux ARM system for Samsung Galaxy S9+ SM-G965F
     (star2lte, Exynos 9810), using a mainline Linux kernel and open device
@@ -35,11 +35,14 @@ product:
   base_image: official_generic_aarch64_bootstrap_tarball
   init_system: systemd
   first_ui:
-    shell: Phosh
+    shell: StarArch_Phosh (Phosh_Phoc_squeekboard_with_StarArch_theme_and_guarded_session)
     compositor: Phoc
     on_screen_keyboard: squeekboard
     enable_only_after: DRM_touch_GPU_and_seat_stack_are_verified
-    diagnostic_fallback: Weston_or_text_console
+    stararch_theme: /usr/share/stararch/phosh/gtk-3.0/gtk.css (overrides @phosh_* colour variables and accent, uses Phosh common.css selectors) and gtk-4.0/gtk.css; lock screen wallpaper stararch-lockscreen.svg; display scale 3 in /etc/phosh/phoc.ini; gtk-theme Adwaita-dark; reset with stararch-phosh-ctl theme-reset
+    guarded_session: /usr/local/bin/stararch-phosh-session (waits for DRM, restores rotation, retries quick Phosh crashes with backoff, logs to /var/lib/stararch/session.log)
+    diagnostic_fallback: Weston_or_text_console (after_3_quick_Phosh_crashes_or_initramfs_boot_guard_safe_mode)
+    control: stararch-phosh-ctl status|dark|light|theme-reset|restart|safe-mode_on|off
   packaging:
     deliverable: TWRP_flashable_zip
     filename: StarArch-star2lte-TWRP.zip
@@ -146,7 +149,7 @@ kernel:
       validation: hardware_only
     - name: GPU
       driver: Panfrost_for_Mali_G72
-      state: built_into_kernel_y; devfreq_governor_simple_ondemand_via_stararch-gpu.service; no_overclock; Vulkan_PanVK_disabled
+      state: built_into_kernel_y; devfreq_governor_simple_ondemand_via_stararch-gpu.service; devfreq_polling_interval_20ms_from_/etc/default/stararch-power; stock_max_572MHz; no_overclock; Vulkan_PanVK_disabled
       limitation: Panfrost_needs_custom_board_clock_rail_and_power_domain_setup; OpenGL_ES_only
       validation: render_node_and_render_test_on_hardware (glmark2-es2, dmesg panfrost errors = 0)
     - name: touchscreen
@@ -164,8 +167,8 @@ kernel:
       firmware_policy: >-
         Device-only, never ship blobs. The phone's stock VENDOR partition is
         kept and mounted read-only at /vendor at boot; brcmfmac loads
-        brcmfmac4361-pcie.bin/.txt/.clm_blob from /vendor/firmware at runtime
-        via request_firmware(). If VENDOR is missing, boot continues with
+        brcmfmac4361-pcie.bin/.txt/.clm_blob from /vendor/firmware (or
+        /vendor/etc/wifi) at runtime via request_firmware(). If VENDOR is missing, boot continues with
         WLAN=0 and logs "VENDOR not found - WiFi/BT/DSP firmware not loaded.
         Restore stock VENDOR. See firmware/README.md".
       validation: >-
@@ -202,7 +205,7 @@ kernel:
       validation: host_detects_network_interface_and_console
     - name: battery_and_charging
       components: MAX17042_gauge_and_MAX77705_charger
-      state: MAX77705_charging_and_MAX17042_gauge_documented_working_in_reference; battery_guard_80pct_limit_15pct_warn_5pct_poweroff; revalidate_in_StarArch
+      state: MAX77705_charging_and_MAX17042_gauge_documented_working_in_reference; battery_guard_80pct_limit_15pct_warn_5pct_poweroff_never_while_charging; revalidate_in_StarArch
       validation: battery_capacity_voltage_current_and_safe_charging_on_hardware
     - name: audio
       state: >-
@@ -254,7 +257,7 @@ kernel:
     - name: CPU_frequency_thermal_and_power_domains
       hardware: Exynos_M3_and_Cortex_A55_clusters
       kernel_support: cpufreq_cpuidle_thermal_sensors_cooling_clocks_regulators_PM_domains
-      state: schedutil_default; EAS_ENERGY_MODEL; no_overclock; no_performance_governor; thermal_guard_75C_cap_85C_warn_95C_poweroff; PREEMPT; HZ_300; needs_hardware_validation
+      state: schedutil_default; EAS_ENERGY_MODEL; no_overclock; no_performance_governor; validated_maxima_2327_1499_default; opt-in_stock_maxima_2704_1794_via_stararch-power_boost; thermal_guard_75C_90pct_85C_warn_80pct_95C_poweroff; PREEMPT; HZ_300; needs_hardware_validation
     - name: hardware_video_decode_MFC
       hardware: Exynos9810_MFC
       state: blocked_by_no_mainline_driver; no_star2lte_MFC_board_node_or_driver; VIDEO_EXYNOS_MFC_enabled_only_if_present_in_tree; no_firmware_shipped
@@ -343,11 +346,27 @@ kernel:
       state: unverified; LED_class_enabled; no_board_LED_node_yet
       validation: Linux_LED_class_brightness_and_trigger_interfaces
     - name: manual_screen_rotation
-      state: implemented_unverified; stararch-rotate_script_with_wlr-randr; portrait_landscape_auto-off; no_gyro_dependency
+      state: implemented_unverified; stararch-rotate_script_with_wlr-randr; portrait_landscape_auto-off; no_gyro_dependency; state_restored_by_stararch-phosh-session
       validation: stararch-rotate_portrait_landscape_toggle_and_no_freeze_on_hardware
+    - name: stararch_phosh_ui
+      base: Phosh_Phoc_squeekboard (stock stack stays; StarArch layer on top)
+      theme: GTK3_Phosh_theme_overriding_@phosh_*_colour_variables_and_GTK4_libadwaita_accent_using_real_common.css_selectors; /usr/share/stararch/phosh; lock_screen_wallpaper_stararch-lockscreen.svg; reset_with_stararch-phosh-ctl_theme-reset
+      display: phoc.ini [output:DSI-1] scale=3 (480x987 logical, 1440x2960 panel); change_with_sudo_stararch-phosh-ctl_scale_1..4_plus_restart
+      guarded_session: stararch-phosh-session_waits_for_DRM_restores_rotation_retries_quick_crashes; Weston_diagnostic_fallback_after_3_quick_crashes_or_boot_guard_safe_mode; GSK_RENDERER=gl_for_GTK4_apps
+      defaults: dark_scheme; gtk-theme_Adwaita-dark; 24h_clock_with_date; battery_percentage_in_top_bar; lock_enabled_immediate; on_screen_keyboard_enabled; Squeekboard_scale_1.0; Phosh_favorites_Files_Console_browser_Settings_MobileSettings_Rotate; app-filter-mode_empty_all_apps; lock_screen_notifications; media_automount; grayscale_font_antialiasing; GNOME_power_plugin_no_suspend
+      control: stararch-phosh-ctl status|dark|light|theme-reset|scale_1..4|restart|safe-mode_on|off
+      state: implemented_unverified
+      validation: phoc_and_phosh_stay_up; quick_crash_retry_and_fallback; theme_readable; stararch-phosh-ctl_status
     - name: system_stability_services
-      state: configured_unverified; journald_100M; coredump_256M; systemd_watchdog_60s; oomd_limits; Protect_Phosh_OOM; zram_zstd_50pct; swappiness_180; fstrim_weekly; noatime; NetworkManager_connectivity_off
+      state: configured_unverified; journald_100M_runtime_32M; coredump_256M; systemd_watchdog_60s; oomd_limits; Protect_Phosh_OOM; zram_zstd_50pct; swappiness_180; min_free_kbytes_32768; dirty_writeback_16M_64M; watermark_scale_factor_125; UFS_mq-deadline; DefaultDeviceTimeoutSec_20s; growfs_timeout_600s; fstrim_weekly; noatime; NetworkManager_connectivity_off
       validation: systemctl --failed = 0; scripts/test-stability.sh --full
+    - name: stability_guard_and_recovery
+      health_guard: stararch-health.service_every_30s; restores_GPU_simple_ondemand_and_polling_interval_CPU_schedutil_zram_swap; reapplies_optional_CPU_cap_from_/etc/default/stararch-power; restarts_failed_core_units_rate_limited; never_raises_limits
+      boot_guard: initramfs_counts_boots_that_never_reach_userspace; 3_failed_boots_enable_safe_mode_fallback_desktop; stararch-boot-ok.service_clears_counter
+      unit_restarts: greetd_always; NetworkManager_bluetooth_PipeWire_PipeWire-Pulse_WirePlumber_on_failure
+      panic_policy: panic=5; oops=panic; hung_task_panic=1; soft_and_hard_lockup_detectors_panic_with_backtrace_into_ramoops; systemd-pstore_archives_crash_logs; systemd-timesyncd_enabled
+      state: configured_unverified
+      validation: safe_mode_fallback_after_3_failed_boots; stararch-health_restores_governor; pstore_has_backtrace_after_induced_oops
     - name: microSD
       hardware: hybrid_SIM_microSD_slot_on_supported_variants; up_to_400_GB_reported
       mainline_status: >-
@@ -525,7 +544,7 @@ rootfs:
   firmware:
     policy: device-only, never ship blobs
     vendor_partition_mount: read-only_at_/vendor_in_initramfs_and_fstab
-    firmware_links: /lib/firmware/brcm/brcmfmac4361-pcie.{bin,txt,clm_blob}, /lib/firmware/brcm/BCM4361B2.hcd, /lib/firmware/calliope_*.bin from /vendor/firmware
+    firmware_links: /lib/firmware/brcm/brcmfmac4361-pcie.{bin,txt,clm_blob}, /lib/firmware/brcm/BCM4361B2.hcd, /lib/firmware/calliope_*.bin from /vendor/firmware (Wi-Fi also from /vendor/etc/wifi)
     wifi_driver_module: brcmfmac (loaded after VENDOR firmware links exist)
     default_WLAN: 0
     WLAN_without_VENDOR: 0

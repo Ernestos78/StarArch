@@ -1,0 +1,147 @@
+#!/bin/sh
+# StarArch health guard. Runs every 30 s from stararch-health.service.
+#
+# It only restores safe settings and restarts units that are in the failed
+# state. It never raises a frequency, voltage or thermal limit:
+#   - GPU devfreq back to simple_ondemand (stock OPP table, no overclock)
+#   - CPU policies back to schedutil if something set performance
+#   - zram swap started again if it is missing
+#   - failed core units restarted, at most once every 5 minutes each
+#   - heartbeat written to /run/stararch-health/heartbeat
+# STARARCH_HEALTH_ONCE=1 runs one pass (used by CI and tests).
+set -u
+PATH=/usr/bin:/usr/sbin:/bin:/sbin
+export PATH
+ONCE="${STARARCH_HEALTH_ONCE:-0}"
+STATE=/run/stararch-health
+if ! mkdir -p "$STATE" 2>/dev/null; then
+	STATE="${TMPDIR:-/tmp}/stararch-health"
+	mkdir -p "$STATE" 2>/dev/null || true
+fi
+
+log() {
+	echo "stararch-health: $*" > /dev/kmsg 2>/dev/null || true
+	echo "stararch-health: $*"
+}
+
+# allow <name> <seconds>: rate limit for repairs
+allow() {
+	now=$(date +%s 2>/dev/null || echo 0)
+	stamp="$STATE/$1"
+	last=$(cat "$stamp" 2>/dev/null || echo 0)
+	case "$last" in ''|*[!0-9]*) last=0 ;; esac
+	if [ "$ONCE" = 1 ] || [ $((now - last)) -ge "$2" ]; then
+		echo "$now" > "$stamp" 2>/dev/null || true
+		return 0
+	fi
+	return 1
+}
+
+fix_gpu() {
+	# Keep the short GPU devfreq poll from /etc/default/stararch-power
+	# (default 20 ms) so the GPU ramps up quickly again after a reset.
+	ms=20
+	STARARCH_GPU_POLL_MS=""
+	[ -r /etc/default/stararch-power ] && . /etc/default/stararch-power
+	case "${STARARCH_GPU_POLL_MS:-}" in ''|*[!0-9]*) ;; *) ms=$STARARCH_GPU_POLL_MS ;; esac
+	[ "$ms" -lt 10 ] && ms=10
+	[ "$ms" -gt 100 ] && ms=100
+	for g in /sys/class/devfreq/*.gpu /sys/class/devfreq/*gpu* /sys/class/devfreq/*.mali; do
+		[ -d "$g" ] || continue
+		if [ -w "$g/governor" ] && grep -qw simple_ondemand "$g/available_governors" 2>/dev/null; then
+			cur=$(cat "$g/governor" 2>/dev/null || echo '')
+			if [ "$cur" != simple_ondemand ]; then
+				echo simple_ondemand > "$g/governor" 2>/dev/null || true
+				if [ "$(cat "$g/governor" 2>/dev/null)" = simple_ondemand ]; then
+					log "restored $(basename "$g") governor simple_ondemand (was ${cur:-unknown})"
+				fi
+			fi
+		fi
+		if [ -w "$g/polling_interval" ]; then
+			cur=$(cat "$g/polling_interval" 2>/dev/null || echo '')
+			if [ "$cur" != "$ms" ] && echo "$ms" > "$g/polling_interval" 2>/dev/null; then
+				log "set $(basename "$g") polling_interval ${ms} ms (was ${cur:-unknown})"
+			fi
+		fi
+	done
+}
+
+fix_cpu_governor() {
+	for p in /sys/devices/system/cpu/cpufreq/policy*; do
+		[ -w "$p/scaling_governor" ] || continue
+		cur=$(cat "$p/scaling_governor" 2>/dev/null || echo '')
+		if [ "$cur" = performance ]; then
+			echo schedutil > "$p/scaling_governor" 2>/dev/null || continue
+			log "restored $(basename "$p") governor schedutil (was performance)"
+		fi
+	done
+}
+
+fix_cpu_cap() {
+	# Re-apply the optional brown-out cap from /etc/default/stararch-power
+	# (stararch-power-limit.service only runs once at boot). Only lowers a
+	# limit above the cap; it never raises any frequency.
+	STARARCH_CPU_MAX_KHZ=""
+	[ -r /etc/default/stararch-power ] && . /etc/default/stararch-power
+	cap="${STARARCH_CPU_MAX_KHZ:-}"
+	case "$cap" in ''|*[!0-9]*) return 0 ;; esac
+	[ "$cap" -gt 0 ] || return 0
+	for p in /sys/devices/system/cpu/cpufreq/policy*; do
+		[ -d "$p" ] || continue
+		[ -w "$p/scaling_max_freq" ] || continue
+		cur=$(cat "$p/scaling_max_freq" 2>/dev/null || echo '')
+		case "$cur" in ''|*[!0-9]*) continue ;; esac
+		hw=$(cat "$p/cpuinfo_max_freq" 2>/dev/null || echo 0)
+		case "$hw" in ''|*[!0-9]*) continue ;; esac
+		[ "$cap" -lt "$hw" ] || continue
+		if [ "$cur" -gt "$cap" ]; then
+			echo "$cap" > "$p/scaling_max_freq" 2>/dev/null || continue
+			log "re-applied CPU cap ${cap} kHz on $(basename "$p") (was $cur)"
+		fi
+	done
+}
+
+fix_zram() {
+	grep -q 'zram' /proc/swaps 2>/dev/null && return 0
+	allow zram 300 || return 0
+	if command -v systemctl >/dev/null 2>&1; then
+		systemctl start 'systemd-zram-setup@zram0.service' 2>/dev/null || true
+		sleep 1
+		if grep -q 'zram' /proc/swaps 2>/dev/null; then
+			log "started zram swap"
+		fi
+	fi
+}
+
+fix_units() {
+	command -v systemctl >/dev/null 2>&1 || return 0
+	for u in NetworkManager.service bluetooth.service seatd.service \
+		stararch-firmware.service stararch-gpu.service \
+		stararch-thermal.service stararch-battery-guard.service; do
+		systemctl is-failed --quiet "$u" 2>/dev/null || continue
+		allow "unit-$u" 300 || continue
+		if systemctl restart "$u" 2>/dev/null; then
+			log "restarted failed unit $u"
+		fi
+	done
+}
+
+tick() {
+	fix_gpu
+	fix_cpu_governor
+	fix_cpu_cap
+	fix_zram
+	fix_units
+	date -u +%Y-%m-%dT%H:%M:%SZ > "$STATE/heartbeat" 2>/dev/null || true
+}
+
+if [ "$ONCE" = 1 ]; then
+	tick
+	echo "stararch-health: one pass done"
+	exit 0
+fi
+
+while :; do
+	tick
+	sleep 30
+done

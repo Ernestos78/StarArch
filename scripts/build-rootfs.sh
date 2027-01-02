@@ -269,8 +269,16 @@ if [ -d "$ROOT/rootfs/overlay" ]; then
 	cp -a --no-preserve=ownership "$ROOT/rootfs/overlay/." "$R/"
 fi
 chmod 755 "$R/usr/local/sbin/"* 2>/dev/null || true
+chmod 755 "$R/usr/local/bin/"* 2>/dev/null || true
 mkdir -p "$R/etc/stararch"
 chroot "$R" usermod -aG audio,bluetooth,video,input,render stararch 2>/dev/null || true
+
+# StarArch Phosh theme: one master copy in /usr/share/stararch/phosh, installed
+# into the user's GTK config for first boot (stararch-phosh-ctl theme-reset can
+# restore it at any time).
+install -d "$R/home/stararch/.config/gtk-3.0" "$R/home/stararch/.config/gtk-4.0"
+install -m644 "$R/usr/share/stararch/phosh/gtk-3.0/gtk.css" "$R/home/stararch/.config/gtk-3.0/gtk.css"
+install -m644 "$R/usr/share/stararch/phosh/gtk-4.0/gtk.css" "$R/home/stararch/.config/gtk-4.0/gtk.css"
 
 echo "=== firmware: loaded from the phone's VENDOR partition at boot (no blobs in image) ==="
 mkdir -p "$R/usr/lib/firmware/brcm" "$R/vendor"
@@ -368,18 +376,15 @@ cat > "$R/etc/greetd/config.toml" <<'CFG'
 vt = 1
 
 [default_session]
-command = "phosh-session"
+command = "/usr/local/bin/stararch-phosh-session"
 user = "stararch"
 
 [initial_session]
-command = "phosh-session"
+command = "/usr/local/bin/stararch-phosh-session"
 user = "stararch"
 CFG
 ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/display-manager.service"
 ln -sf /usr/lib/systemd/system/greetd.service "$R/etc/systemd/system/graphical.target.wants/greetd.service"
-# StarArch colours for Phosh.
-install -d "$R/home/stararch/.config/gtk-3.0"
-install -m644 "$(dirname "$0")/../rootfs/phosh/gtk.css" "$R/home/stararch/.config/gtk-3.0/gtk.css"
 chroot "$R" chown -R stararch:stararch /home/stararch/.config
 
 # StarArch Shell (Rust), built by CI. Installed next to Phosh, not selected.
@@ -398,14 +403,14 @@ if [ -n "${STARARCH_SHELL_DIR:-}" ]; then
 fi
 # Persistent journal: the log of a crash/reboot on battery survives the restart.
 mkdir -p "$R/var/log/journal" "$R/etc/systemd/journald.conf.d"
-printf '[Journal]\nStorage=persistent\nSystemMaxUse=100M\nSyncIntervalSec=5s\n' > "$R/etc/systemd/journald.conf.d/50-stararch.conf"
+printf '[Journal]\nStorage=persistent\nSystemMaxUse=100M\nRuntimeMaxUse=32M\nMaxFileSec=7day\nSyncIntervalSec=5s\n' > "$R/etc/systemd/journald.conf.d/50-stararch.conf"
 # No swap + 5.4 GiB RAM: a browser (Epiphany/Firefox) can use 2+ GiB. Compressed RAM swap.
 printf '[zram0]\nzram-size = ram / 2\ncompression-algorithm = zstd\nswap-priority = 100\n' > "$R/etc/systemd/zram-generator.conf"
 # Brown-out guard: on battery the 2.7 GHz big cores + GPU peak can reset the phone.
 # Optional: cap every cpufreq policy above STARARCH_CPU_MAX_KHZ (empty by default = no cap). Edit /etc/default/stararch-power
 # (or `systemctl disable stararch-power-limit`) to change/remove it.
 mkdir -p "$R/usr/local/sbin" "$R/etc/default"
-printf '# Empty = no CPU limit (default). Set e.g. 1800000 to cap if the phone resets on battery.\nSTARARCH_CPU_MAX_KHZ=\n' > "$R/etc/default/stararch-power"
+printf '# StarArch power defaults (read by stararch-power, stararch-gpu, stararch-health).\n# STARARCH_CPU_MAX_KHZ: empty = no cap. Set e.g. 1800000 if the phone resets on battery.\n# STARARCH_CPU_BOOST: 1 = stock CPU maxima 2704/1794 MHz (not fully validated);\n#   0 = validated limits 2327/1499 MHz (default). Change with: sudo stararch-power boost on|off\n# STARARCH_GPU_POLL_MS: GPU devfreq polling interval in ms (default 20, range 10..100).\nSTARARCH_CPU_MAX_KHZ=\nSTARARCH_CPU_BOOST=0\nSTARARCH_GPU_POLL_MS=20\n' > "$R/etc/default/stararch-power"
 cat > "$R/usr/local/sbin/stararch-power-limit" <<'PWR'
 #!/bin/sh
 [ -r /etc/default/stararch-power ] && . /etc/default/stararch-power
@@ -449,7 +454,7 @@ ln -sf /usr/lib/systemd/system/serial-getty@.service "$R/etc/systemd/system/gett
 # audio + Bluetooth + microSD at boot (audio first, then the controller, then BlueZ)
 for u in ztoscirrusaudio.service zrn-bluetooth.service zrn-bluetooth-addr.service stararch-sdcard.service \
 	stararch-thermal.service stararch-battery-guard.service stararch-sensors.service \
-	stararch-gpu.service; do
+	stararch-gpu.service stararch-power.service stararch-health.service stararch-boot-ok.service; do
 	if [ -f "$R/etc/systemd/system/$u" ]; then
 		ln -sf "/etc/systemd/system/$u" "$R/etc/systemd/system/multi-user.target.wants/$u"
 	fi
@@ -459,7 +464,7 @@ mkdir -p "$R/etc/systemd/system/sockets.target.wants" "$R/etc/systemd/system/tim
 for u in gpsd.socket; do
 	[ -f "$R/usr/lib/systemd/system/$u" ] && ln -sf "/usr/lib/systemd/system/$u" "$R/etc/systemd/system/sockets.target.wants/$u"
 done
-for u in neard.service systemd-oomd.service; do
+for u in neard.service systemd-oomd.service systemd-pstore.service systemd-timesyncd.service; do
 	[ -f "$R/usr/lib/systemd/system/$u" ] && ln -sf "/usr/lib/systemd/system/$u" "$R/etc/systemd/system/multi-user.target.wants/$u"
 done
 [ -f "$R/usr/lib/systemd/system/fstrim.timer" ] && ln -sf /usr/lib/systemd/system/fstrim.timer "$R/etc/systemd/system/timers.target.wants/fstrim.timer"
@@ -509,6 +514,9 @@ ConditionPathExists=!/var/lib/stararch/growfs.done
 
 [Service]
 Type=oneshot
+# First-boot resize2fs of a large USERDATA can take longer than the default
+# 45 s start timeout; give it 10 minutes.
+TimeoutStartSec=600
 ExecStart=/usr/local/sbin/stararch-growfs
 ExecStartPost=/bin/mkdir -p /var/lib/stararch
 ExecStartPost=/bin/touch /var/lib/stararch/growfs.done
@@ -530,7 +538,9 @@ while [ -z "$(ls /sys/class/udc 2>/dev/null)" ] && [ "$i" -lt 40 ]; do
 	i=$((i + 1)); sleep 0.25
 done
 udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
-[ -n "$udc" ] || { echo "no UDC"; exit 1; }
+# The gadget is optional (USB network/serial for development). Without a
+# UDC, stop quietly instead of leaving a failed unit on every boot.
+[ -n "$udc" ] || { echo "stararch-usb-gadget: no UDC; gadget not started"; exit 0; }
 
 mkdir -p "$g"
 echo 0x1d6b > "$g/idVendor"
@@ -545,7 +555,7 @@ echo 02:5a:42:00:00:01 > "$g/functions/ncm.usb0/dev_addr" 2>/dev/null || true
 echo 02:5a:42:00:00:02 > "$g/functions/ncm.usb0/host_addr" 2>/dev/null || true
 ln -s "$g/functions/ncm.usb0" "$g/configs/c.1/" 2>/dev/null || true
 ln -s "$g/functions/acm.GS0" "$g/configs/c.1/" 2>/dev/null || true
-echo "$udc" > "$g/UDC"
+echo "$udc" > "$g/UDC" || echo "stararch-usb-gadget: could not bind UDC $udc"
 EOS
 chmod 755 "$R/usr/local/sbin/stararch-usb-gadget"
 
@@ -580,7 +590,7 @@ vt = 7
 
 [default_session]
 user = "stararch"
-command = "phosh-session"
+command = "/usr/local/bin/stararch-phosh-session"
 CFG
 systemctl set-default graphical.target
 systemctl enable greetd
@@ -604,6 +614,8 @@ fi
 st_uid=$(grep '^stararch:' "$R/etc/passwd" | cut -d: -f3 || echo 1000)
 st_gid=$(grep '^stararch:' "$R/etc/passwd" | cut -d: -f4 || echo 1000)
 chown -R "$st_uid:$st_gid" "$R/home/stararch"
+# Manual rotation state, session log and theme reset are written by stararch.
+chown "$st_uid:$st_gid" "$R/var/lib/stararch"
 
 echo "=== clean provision script + package caches ==="
 rm -f "$R/tmp/stararch-provision.sh" "$R/tmp/stararch-full-apps"
@@ -655,13 +667,49 @@ grep -q 'by-partlabel/VENDOR' "$MNT/etc/fstab" || { echo "VENDOR mount missing f
 [ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-thermal.service" ] || { echo "stararch-thermal.service not enabled" >&2; umount "$MNT"; exit 1; }
 [ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-gpu.service" ] || { echo "stararch-gpu.service not enabled" >&2; umount "$MNT"; exit 1; }
 [ -x "$MNT/usr/local/sbin/stararch-gpu" ] || { echo "missing stararch-gpu" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/usr/local/bin/stararch-power" ] || { echo "missing stararch-power" >&2; umount "$MNT"; exit 1; }
+[ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-power.service" ] || { echo "stararch-power.service not enabled" >&2; umount "$MNT"; exit 1; }
+grep -q '^STARARCH_CPU_BOOST=0$' "$MNT/etc/default/stararch-power" || { echo "missing STARARCH_CPU_BOOST default" >&2; umount "$MNT"; exit 1; }
+grep -q '^STARARCH_GPU_POLL_MS=20$' "$MNT/etc/default/stararch-power" || { echo "missing STARARCH_GPU_POLL_MS default" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/usr/local/sbin/stararch-health" ] || { echo "missing stararch-health" >&2; umount "$MNT"; exit 1; }
+[ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-health.service" ] || { echo "stararch-health.service not enabled" >&2; umount "$MNT"; exit 1; }
+[ -L "$MNT/etc/systemd/system/multi-user.target.wants/stararch-boot-ok.service" ] || { echo "stararch-boot-ok.service not enabled" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/systemd/system/NetworkManager.service.d/20-stararch-restart.conf" ] || { echo "missing NetworkManager restart drop-in" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/systemd/system/bluetooth.service.d/20-stararch-restart.conf" ] || { echo "missing bluetooth restart drop-in" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/systemd/user/pipewire.service.d/10-stararch-restart.conf" ] || { echo "missing pipewire restart drop-in" >&2; umount "$MNT"; exit 1; }
 [ -x "$MNT/usr/local/sbin/stararch-rotate" ] || { echo "missing stararch-rotate" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/usr/local/bin/stararch-phosh-session" ] || { echo "missing stararch-phosh-session" >&2; umount "$MNT"; exit 1; }
+[ -x "$MNT/usr/local/bin/stararch-phosh-ctl" ] || { echo "missing stararch-phosh-ctl" >&2; umount "$MNT"; exit 1; }
+grep -q 'command = "/usr/local/bin/stararch-phosh-session"' "$MNT/etc/greetd/config.toml" || { echo "greetd does not start the StarArch Phosh session" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/systemd/system/greetd.service.d/20-stararch-session.conf" ] || { echo "missing greetd restart drop-in" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/etc/mpv/mpv.conf" ] || { echo "missing /etc/mpv/mpv.conf" >&2; umount "$MNT"; exit 1; }
 grep -q 'SystemMaxUse=100M' "$MNT/etc/systemd/journald.conf.d/50-stararch.conf" || { echo "journald limit must be 100M" >&2; umount "$MNT"; exit 1; }
+grep -q 'RuntimeMaxUse=32M' "$MNT/etc/systemd/journald.conf.d/50-stararch.conf" || { echo "journald runtime limit must be 32M" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/udev/rules.d/60-stararch-io.rules" ] || { echo "missing block IO udev rules" >&2; umount "$MNT"; exit 1; }
+grep -q 'dirty_bytes=67108864' "$MNT/etc/sysctl.d/60-stararch.conf" || { echo "missing writeback tuning" >&2; umount "$MNT"; exit 1; }
+grep -q 'DefaultDeviceTimeoutSec=20s' "$MNT/etc/systemd/system.conf.d/60-stararch-watchdog.conf" || { echo "missing device timeout" >&2; umount "$MNT"; exit 1; }
+[ -L "$MNT/etc/systemd/system/multi-user.target.wants/systemd-timesyncd.service" ] || [ ! -f "$MNT/usr/lib/systemd/system/systemd-timesyncd.service" ] || { echo "systemd-timesyncd not enabled" >&2; umount "$MNT"; exit 1; }
+[ -L "$MNT/etc/systemd/system/multi-user.target.wants/systemd-pstore.service" ] || [ ! -f "$MNT/usr/lib/systemd/system/systemd-pstore.service" ] || { echo "systemd-pstore not enabled" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/etc/sysctl.d/60-stararch.conf" ] || { echo "missing sysctl tuning" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/etc/systemd/coredump.conf.d/60-stararch.conf" ] || { echo "missing coredump limits" >&2; umount "$MNT"; exit 1; }
 [ -s "$MNT/etc/systemd/system.conf.d/60-stararch-watchdog.conf" ] || { echo "missing watchdog config" >&2; umount "$MNT"; exit 1; }
 grep -q 'scaling-factor=uint32 2' "$MNT/etc/dconf/db/local.d/00-stararch" || { echo "missing 2x scaling in dconf" >&2; umount "$MNT"; exit 1; }
+grep -q "color-scheme='prefer-dark'" "$MNT/etc/dconf/db/local.d/00-stararch" || { echo "missing dark colour scheme in dconf" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/usr/share/stararch/phosh/gtk-3.0/gtk.css" ] || { echo "missing StarArch Phosh GTK3 theme" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/usr/share/stararch/phosh/gtk-4.0/gtk.css" ] || { echo "missing StarArch Phosh GTK4 theme" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/home/stararch/.config/gtk-3.0/gtk.css" ] || { echo "GTK3 theme not installed in user config" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/home/stararch/.config/gtk-4.0/gtk.css" ] || { echo "GTK4 theme not installed in user config" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/gtk-3.0/settings.ini" ] || { echo "missing /etc/gtk-3.0/settings.ini" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/usr/share/backgrounds/stararch-lockscreen.svg" ] || { echo "missing StarArch lockscreen wallpaper" >&2; umount "$MNT"; exit 1; }
+grep -q 'sm/puri/phosh' "$MNT/etc/dconf/db/local.d/00-stararch" || { echo "missing Phosh favorites defaults" >&2; umount "$MNT"; exit 1; }
+grep -q 'show-battery-percentage=true' "$MNT/etc/dconf/db/local.d/00-stararch" || { echo "missing battery percentage default" >&2; umount "$MNT"; exit 1; }
+grep -q 'GSK_RENDERER=gl' "$MNT/etc/environment.d/50-stararch-wayland.conf" || { echo "missing GSK_RENDERER=gl" >&2; umount "$MNT"; exit 1; }
+grep -q 'TimeoutStartSec=600' "$MNT/etc/systemd/system/stararch-growfs.service" || { echo "growfs timeout missing" >&2; umount "$MNT"; exit 1; }
+grep -q 'min_free_kbytes=32768' "$MNT/etc/sysctl.d/60-stararch.conf" || { echo "missing min_free_kbytes tuning" >&2; umount "$MNT"; exit 1; }
+[ -s "$MNT/etc/phosh/phoc.ini" ] || { echo "missing /etc/phosh/phoc.ini" >&2; umount "$MNT"; exit 1; }
+grep -q '^scale = 3$' "$MNT/etc/phosh/phoc.ini" || { echo "phoc.ini display scale must be 3" >&2; umount "$MNT"; exit 1; }
+grep -Fq "gtk-theme='Adwaita-dark'" "$MNT/etc/dconf/db/local.d/00-stararch" || { echo "missing gtk-theme default" >&2; umount "$MNT"; exit 1; }
+grep -Fq 'app-filter-mode=[]' "$MNT/etc/dconf/db/local.d/00-stararch" || { echo "app-filter-mode must be empty (all apps)" >&2; umount "$MNT"; exit 1; }
 if [ -e "$MNT/usr/lib/firmware/mfc_fw.bin" ]; then echo "ERROR: MFC firmware blob must not be in rootfs image" >&2; umount "$MNT"; exit 1; fi
 for bin in gnome-control-center gnome-software; do
 	if [ -x "$MNT/usr/bin/$bin" ]; then

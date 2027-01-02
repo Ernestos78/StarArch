@@ -1,0 +1,151 @@
+#!/bin/sh
+# StarArch CPU/GPU performance control.
+#
+#   stararch-power status        CPU/GPU clocks, governors, boost state
+#   stararch-power boost on|off  allow/block the stock CPU maxima (root)
+#   stararch-power apply         apply /etc/default/stararch-power at boot
+#
+# No overclock: only stock PLL steps from the vendor table are selected.
+# Default (boost off) keeps the validated limits: big 2327 MHz, little
+# 1499 MHz. boost on releases the stock maxima: big 2704 MHz with one busy
+# core, 2327 MHz with two, 1794 MHz with more, little 1794 MHz. Those top
+# steps are stock values but have not yet passed a full validation run on this
+# phone, so they stay off by default. The kernel thermal steps (big:
+# 72/80/84/88 C, little: 76/86 C, GPU: 80/90 C) and the busy-core rule still
+# apply in both modes.
+set -u
+SYS=${STARARCH_SYS:-/sys}
+CONF=${STARARCH_POWER_CONF:-/etc/default/stararch-power}
+BOOST=$SYS/module/s9p_cpufreq/parameters/boost
+DEFAULT_POLL_MS=20
+
+usage() {
+	echo "usage: stararch-power status | boost on|off | apply | help"
+}
+
+conf_get() {
+	sed -n "s/^$1=//p" "$CONF" 2>/dev/null | tail -n 1 | tr -d '"\047'
+}
+
+conf_set() {
+	key=$1 val=$2 tmp="$CONF.tmp.$$"
+	if [ -r "$CONF" ]; then
+		grep -v "^$key=" "$CONF" > "$tmp" 2>/dev/null || true
+	else
+		: > "$tmp"
+	fi
+	printf '%s=%s\n' "$key" "$val" >> "$tmp" || { rm -f "$tmp"; return 1; }
+	cat "$tmp" > "$CONF" && rm -f "$tmp"
+}
+
+gpu_nodes() {
+	seen=' '
+	for g in "$SYS"/class/devfreq/*.gpu "$SYS"/class/devfreq/*gpu* "$SYS"/class/devfreq/*.mali; do
+		[ -d "$g" ] || continue
+		case "$seen" in *" $g "*) continue ;; esac
+		seen="$seen$g "
+		printf '%s\n' "$g"
+	done
+}
+
+poll_ms() {
+	ms=$(conf_get STARARCH_GPU_POLL_MS)
+	case "$ms" in ''|*[!0-9]*) ms=$DEFAULT_POLL_MS ;; esac
+	[ "$ms" -lt 10 ] && ms=10
+	[ "$ms" -gt 100 ] && ms=100
+	printf '%s\n' "$ms"
+}
+
+boost_name() {
+	case "${1:-}" in
+	1) echo "on (stock maxima 2704/1794 MHz)" ;;
+	0) echo "off (validated maxima 2327/1499 MHz)" ;;
+	*) echo "n/a" ;;
+	esac
+}
+
+apply_gpu_poll() {
+	ms=$(poll_ms)
+	for g in $(gpu_nodes); do
+		[ -w "$g/polling_interval" ] || continue
+		cur=$(cat "$g/polling_interval" 2>/dev/null || echo '')
+		[ "$cur" = "$ms" ] && continue
+		echo "$ms" > "$g/polling_interval" 2>/dev/null || true
+	done
+}
+
+status() {
+	echo "=== StarArch power ==="
+	found=0
+	for p in "$SYS"/devices/system/cpu/cpufreq/policy*; do
+		[ -d "$p" ] || continue
+		found=1
+		echo "cpu $(basename "$p"): cur=$(cat "$p/scaling_cur_freq" 2>/dev/null || echo '?') kHz max=$(cat "$p/scaling_max_freq" 2>/dev/null || echo '?') kHz governor=$(cat "$p/scaling_governor" 2>/dev/null || echo '?')"
+	done
+	[ "$found" = 1 ] || echo "cpu: no cpufreq policy found"
+	b=n/a
+	[ -r "$BOOST" ] && b=$(cat "$BOOST" 2>/dev/null || echo n/a)
+	echo "cpu boost: $(boost_name "$b")"
+	gfound=0
+	for g in $(gpu_nodes); do
+		gfound=1
+		echo "gpu $(basename "$g"): cur=$(cat "$g/cur_freq" 2>/dev/null || echo '?') Hz max=$(cat "$g/max_freq" 2>/dev/null || echo '?') Hz governor=$(cat "$g/governor" 2>/dev/null || echo '?') polling_interval=$(cat "$g/polling_interval" 2>/dev/null || echo '?') ms"
+	done
+	[ "$gfound" = 1 ] || echo "gpu: no devfreq node found"
+	maxc=""
+	for z in "$SYS"/class/thermal/thermal_zone*/temp; do
+		[ -r "$z" ] || continue
+		t=$(cat "$z" 2>/dev/null || true)
+		case "$t" in ''|*[!0-9-]*) continue ;; esac
+		c=$((t / 1000))
+		if [ -z "$maxc" ] || [ "$c" -gt "$maxc" ]; then maxc=$c; fi
+	done
+	[ -n "$maxc" ] && echo "max temperature: ${maxc}C"
+	return 0
+}
+
+apply() {
+	b=$(conf_get STARARCH_CPU_BOOST)
+	if [ -w "$BOOST" ]; then
+		case "$b" in
+		0|1)
+			if [ "$(cat "$BOOST" 2>/dev/null || echo '')" != "$b" ]; then
+				echo "$b" > "$BOOST" 2>/dev/null && echo "cpu boost: $(boost_name "$b")" || true
+			fi
+			;;
+		*) echo 0 > "$BOOST" 2>/dev/null || true ;;
+		esac
+	fi
+	apply_gpu_poll
+}
+
+set_boost() {
+	val=${1:-}
+	case "$val" in on) val=1 ;; off) val=0 ;; esac
+	case "$val" in 0|1) ;; *) usage >&2; return 2 ;; esac
+	if [ "$(id -u)" -ne 0 ]; then
+		echo "stararch-power: boost needs root (sudo stararch-power boost $1)" >&2
+		return 1
+	fi
+	if [ ! -w "$BOOST" ]; then
+		echo "stararch-power: $BOOST not found (s9p-cpufreq driver not loaded?)" >&2
+		return 1
+	fi
+	echo "$val" > "$BOOST" || return 1
+	conf_set STARARCH_CPU_BOOST "$val" || echo "stararch-power: could not save $CONF" >&2
+	echo "cpu boost: $(boost_name "$val")"
+	if [ "$val" = 1 ]; then
+		echo "Stock maxima are not fully validated. Watch temperature (stararch-power status) and turn off with: sudo stararch-power boost off"
+	fi
+}
+
+case "${1:-status}" in
+status) status ;;
+boost) set_boost "${2:-}" ;;
+apply) apply ;;
+help|-h|--help) usage ;;
+*)
+	usage >&2
+	exit 2
+	;;
+esac

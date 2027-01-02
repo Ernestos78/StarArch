@@ -15,7 +15,8 @@ StarArch does NOT distribute Samsung / Broadcom firmware. If you do not have
 the stock VENDOR partition on the phone, Wi-Fi, Bluetooth and DSP audio will
 not work. The installer never writes VENDOR, MODEM, EFS or PERSIST.
 
-Expected files on the stock VENDOR partition (/vendor/firmware/):
+Expected files on the stock VENDOR partition (/vendor/firmware/ or, on some
+builds, /vendor/etc/wifi/):
 
   Wi-Fi (BCM4361):
     bcmdhd_sta.bin_b2        -> /lib/firmware/brcm/brcmfmac4361-pcie.bin
@@ -42,9 +43,9 @@ into the StarArch repository: they are proprietary and the build/CI rejects
 them. No blob is downloaded or copied by this script.
 TXT
 
-if [ -d /vendor/firmware ]; then
+if [ -d /vendor/firmware ] || [ -d /vendor/etc/wifi ]; then
 	echo
-	echo "Checking /vendor/firmware on this device (read-only):"
+	echo "Checking /vendor/firmware and /vendor/etc/wifi on this device (read-only):"
 	check_any() {
 		label=$1; shift
 		for p in "$@"; do
@@ -57,10 +58,15 @@ if [ -d /vendor/firmware ]; then
 		return 1
 	}
 	check_any "bcmdhd_sta.bin_b2" /vendor/firmware/bcmdhd_sta.bin_b2 \
+		/vendor/etc/wifi/bcmdhd_sta.bin_b2 \
 		/vendor/firmware/brcm/brcmfmac4361-pcie.bin || true
 	check_any "NVRAM" /vendor/firmware/nvram.txt_r02a_b2 /vendor/firmware/nvram.txt_r02b_b2 \
-		/vendor/firmware/nvram.txt_murata_r041_b2 /vendor/firmware/brcmfmac4361-pcie.txt || true
+		/vendor/firmware/nvram.txt_murata_r041_b2 \
+		/vendor/etc/wifi/nvram.txt_r02a_b2 /vendor/etc/wifi/nvram.txt_r02b_b2 \
+		/vendor/etc/wifi/nvram.txt_murata_r041_b2 /vendor/etc/wifi/nvram.txt \
+		/vendor/firmware/brcmfmac4361-pcie.txt || true
 	check_any "bcmdhd_clm.blob" /vendor/firmware/bcmdhd_clm.blob \
+		/vendor/etc/wifi/bcmdhd_clm.blob \
 		/vendor/firmware/brcm/brcmfmac4361-pcie.clm_blob || true
 	check_any "bcm4361B2_semco.hcd" /vendor/firmware/bcm4361B2_semco.hcd \
 		/vendor/firmware/bcm4361B2_murata.hcd || true

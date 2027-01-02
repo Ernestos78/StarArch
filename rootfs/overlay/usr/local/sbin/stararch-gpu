@@ -1,9 +1,17 @@
 #!/bin/sh
-# StarArch GPU setup: put the Mali-G72 (Panfrost) devfreq into simple_ondemand.
-# Never overclocks: only sets a governor, never writes min/max frequency or
-# voltage. The kernel resets a hung Panfrost job on timeout; the hardware
-# watchdog restarts a wedged system. Errors stay in the journal.
+# StarArch GPU setup: put the Mali-G72 (Panfrost) devfreq into simple_ondemand
+# and use a short polling interval so the GPU steps up quickly on a frame.
+# Never overclocks: only sets a governor and the polling interval, never
+# writes min/max frequency or voltage. The kernel resets a hung Panfrost job
+# on timeout; the hardware watchdog restarts a wedged system.
 set -u
+POLL_MS=20
+CONF=/etc/default/stararch-power
+[ -r "$CONF" ] && . "$CONF"
+ms="${STARARCH_GPU_POLL_MS:-20}"
+case "$ms" in ''|*[!0-9]*) ms=$POLL_MS ;; esac
+[ "$ms" -lt 10 ] && ms=10
+[ "$ms" -gt 100 ] && ms=100
 log() {
 	echo "stararch-gpu: $*" > /dev/kmsg 2>/dev/null || true
 	echo "stararch-gpu: $*"
@@ -15,7 +23,10 @@ for g in /sys/class/devfreq/*.gpu /sys/class/devfreq/*gpu* /sys/class/devfreq/*.
 	if [ -r "$g/available_governors" ] && grep -qw simple_ondemand "$g/available_governors"; then
 		if [ -w "$g/governor" ]; then
 			echo simple_ondemand > "$g/governor" 2>/dev/null || true
-			log "$(basename "$g") governor=$(cat "$g/governor" 2>/dev/null || echo unknown)"
+			if [ -w "$g/polling_interval" ]; then
+				echo "$ms" > "$g/polling_interval" 2>/dev/null || true
+			fi
+			log "$(basename "$g") governor=$(cat "$g/governor" 2>/dev/null || echo unknown) polling_interval=$(cat "$g/polling_interval" 2>/dev/null || echo unknown)ms"
 		else
 			log "$(basename "$g") governor not writable"
 		fi

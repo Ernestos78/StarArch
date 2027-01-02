@@ -54,10 +54,9 @@ auto-off)
 	write_state auto-off
 	;;
 toggle)
-	# Ask the compositor, not the state file: a normal user cannot write it,
-	# so toggle could never come back to portrait.
-	out=$(output_name)
-	if wlr-randr 2>/dev/null | grep -q 'Transform: 90'; then
+	# Ask the compositor, not the state file: the state file can be stale
+	# or not writable for the current user.
+	if command -v wlr-randr >/dev/null 2>&1 && wlr-randr 2>/dev/null | grep -q 'Transform: 90'; then
 		set_transform normal || exit 1
 		write_state portrait
 	else

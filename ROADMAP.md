@@ -8,7 +8,7 @@ A feature is only "done" once it has been confirmed on a real SM-G965F.
 - [ ] Temperature-guarded charging up to 1.5 A at 5 V
 - [ ] Bluetooth keyboard and mouse
 - [ ] WireGuard, zram with zstd
-- [ ] Default wallpaper and `stararch-doctor` summary
+- [x] Default wallpaper, lock screen wallpaper and `stararch-doctor` summary
 
 ## Next
 - [ ] CPU and GPU thermal sensor driver for Exynos 9810 (most important safety item)
